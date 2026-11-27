@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Огоҳ — телефон-сейсмодатчик</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #040812; color: #e2e8f0; }
+        .wrap { max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
+        .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .logo { font-weight: 900; letter-spacing: 2px; color: #fff; font-size: 18px; }
+        .logo span { color: #ef4444; }
+        .lang button { background: #0f172a; color: #94a3b8; border: 1px solid #334155; padding: 5px 10px; border-radius: 8px; font-weight: 800; }
+        .lang button.on { background: #0891b2; color: #fff; border-color: #0891b2; }
+        h1 { font-size: 22px; line-height: 1.2; margin: 18px 0 6px; color: #fff; }
+        .sub { color: #94a3b8; font-size: 14px; margin: 0 0 16px; }
+        .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 14px; margin-top: 12px; }
+        input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #020617; color: #fff; font-size: 16px; }
+        .big { width: 100%; margin-top: 12px; padding: 18px; border: 0; border-radius: 14px; font-size: 18px; font-weight: 900; color: #fff;
+               background: linear-gradient(90deg, #dc2626, #ea580c); box-shadow: 0 8px 30px rgba(239, 68, 68, .35); }
+        .big:disabled { opacity: .6; }
+        .row { display: flex; gap: 10px; }
+        .stat { flex: 1; background: #020617; border: 1px solid #1e293b; border-radius: 12px; padding: 10px; text-align: center; }
+        .stat b { display: block; font-size: 24px; color: #fff; }
+        .stat small { color: #94a3b8; font-size: 11px; text-transform: uppercase; font-weight: 700; }
+        canvas { width: 100%; height: 140px; display: block; background: #020617; border-radius: 12px; border: 1px solid #1e293b; }
+        .status { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; }
+        .dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; }
+        .dot.on { background: #10b981; box-shadow: 0 0 10px #10b981; animation: blink 1.5s infinite; }
+        .dot.shake { background: #f59e0b; box-shadow: 0 0 12px #f59e0b; }
+        @keyframes blink { 50% { opacity: .4; } }
+        .muted { color: #64748b; font-size: 12px; }
+        .ghost { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; padding: 10px 12px; border-radius: 10px; font-weight: 700; font-size: 13px; }
+        .warn { color: #fbbf24; font-size: 13px; margin-top: 8px; }
+        #alert { position: fixed; inset: 0; z-index: 50; display: none; flex-direction: column; justify-content: center; padding: 22px;
+                 background: #7f1d1d; animation: flash 1s infinite; text-align: center; }
+        #alert.show { display: flex; }
+        #alert.safe { background: #064e3b; animation: none; }
+        @keyframes flash { 50% { background: #b91c1c; } }
+        #alert .tag { display: inline-block; margin: 0 auto 10px; background: #fde047; color: #000; font-weight: 900; padding: 4px 10px; border-radius: 8px; font-size: 13px; }
+        #alert h2 { font-size: 26px; margin: 6px 0; color: #fff; }
+        #alert p { font-size: 16px; line-height: 1.45; color: #fee2e2; }
+        #alert .badge { font-size: 13px; color: #fecaca; font-weight: 700; }
+        #alert .btns { display: grid; gap: 10px; margin-top: 16px; }
+        #alert .safe-btn { padding: 18px; border: 0; border-radius: 14px; font-size: 19px; font-weight: 900; background: #10b981; color: #022c22; }
+        #alert .ghost { background: rgba(0, 0, 0, .3); border-color: rgba(255, 255, 255, .3); }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="top">
+        <div class="logo">ОГО<span>Ҳ</span></div>
+        <div class="lang"><button id="l-ru" class="on" onclick="setLang('RU')">RU</button> <button id="l-tj" onclick="setLang('TJ')">ТОҶ</button></div>
+    </div>
+
+    <h1 id="t-h1"></h1>
+    <p class="sub" id="t-sub"></p>
+
+    <div class="card" id="setup">
+        <input id="name" maxlength="60" autocomplete="off">
+        <button class="big" id="start"></button>
+        <p class="muted" id="t-privacy" style="margin-bottom:0"></p>
+    </div>
+
+    <div id="live" style="display:none">
+        <div class="card">
+            <div class="status"><span class="dot" id="dot"></span><span id="status"></span></div>
+            <p class="muted" id="where" style="margin:6px 0 10px"></p>
+            <canvas id="graph" width="600" height="180"></canvas>
+            <p class="muted" id="t-rule" style="margin:8px 0 0"></p>
+            <div id="warn" class="warn"></div>
+        </div>
+        <div class="card row">
+            <div class="stat"><b id="c-online">0</b><small id="t-online"></small></div>
+            <div class="stat"><b id="c-safe">0</b><small id="t-safe"></small></div>
+            <div class="stat"><b id="c-peak">0.0</b><small id="t-peak"></small></div>
+        </div>
+        <div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="ghost" id="test"></button>
+            <a class="ghost" href="{% url 'alerts:index' %}" style="text-decoration:none" id="t-site"></a>
+        </div>
+    </div>
+</div>
+
+<div id="alert">
+    <span class="tag" id="a-tag"></span>
+    <div class="badge" id="a-badge"></div>
+    <h2 id="a-title"></h2>
+    <p id="a-text"></p>
+    <div class="btns">
+        <button class="safe-btn" id="a-safe"></button>
+        <div class="row">
+            <button class="ghost" style="flex:1" id="a-voice"></button>
+            <button class="ghost" style="flex:1" id="a-mute"></button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const URLS = {
+        ping: "{% url 'alerts:api_sensor_ping' %}",
+        shake: "{% url 'alerts:api_sensor_shake' %}",
+        safe: "{% url 'alerts:api_sensor_safe' %}",
+    };
+    const THRESHOLD = {{ threshold }};
+    const RULE = { min: {{ min_sensors }}, window: {{ window }} };
+    const DUSHANBE = [38.5598, 68.7870];
+
+    const T = {
+        RU: {
+            h1: 'Ваш телефон — сейсмостанция', sub: 'Телефон ловит толчки акселерометром. Если толчок одновременно поймают несколько телефонов рядом, система «Огоҳ» сама поднимет тревогу.',
+            name: 'Ваше имя (необязательно)', start: '📳 Включить датчик', privacy: 'Мы получаем только силу толчка и примерное место. Номер телефона не нужен.',
+            on: 'Датчик работает — держите телефон в руке', shake: 'Толчок! Сигнал отправлен', off: 'Датчик выключен',
+            rule: `Тревога включится, если толчок поймают ${RULE.min}+ телефона за ${RULE.window} с. Порог: ${THRESHOLD} м/с². Потрясите телефон, чтобы проверить.`,
+            online: 'в сети', safe: 'в безопасности', peak: 'пик, м/с²', test: '🧪 Имитировать толчок', site: '🗺 Карта ЧС',
+            noMotion: 'Датчик движения недоступен (компьютер или нет HTTPS). Можно нажать «Имитировать толчок».',
+            denied: 'Доступ к датчику движения не разрешён. Разрешите его в настройках браузера.',
+            noGeo: 'Место не определено — считаем, что вы в Душанбе.', district: 'Ближайший район',
+            tag: '🚨 ЭКСТРЕННАЯ ТРЕВОГА', iamSafe: '✅ Я в безопасности', marked: '✅ Отмечено: вы в безопасности',
+            voice: '🔊 Прослушать', mute: '🔇 Без звука', unmute: '🔔 Звук',
+        },
+        TJ: {
+            h1: 'Телефони шумо — истгоҳи сейсмикӣ', sub: 'Телефон ларзишро бо акселерометр сабт мекунад. Агар якчанд телефони наздик ҳамзамон ларзишро сабт кунанд, системаи «Огоҳ» худ огоҳӣ медиҳад.',
+            name: 'Номи шумо (ихтиёрӣ)', start: '📳 Фаъол кардани датчик', privacy: 'Мо танҳо қувваи ларзиш ва ҷойи тахминиро мегирем. Рақами телефон лозим нест.',
+            on: 'Датчик кор мекунад — телефонро дар даст нигоҳ доред', shake: 'Ларзиш! Сигнал фиристода шуд', off: 'Датчик хомӯш аст',
+            rule: `Огоҳӣ фаъол мешавад, агар ${RULE.min}+ телефон дар ${RULE.window} сония ларзишро сабт кунад. Ҳадд: ${THRESHOLD} м/с². Телефонро ҷунбонед.`,
+            online: 'дар шабака', safe: 'дар амон', peak: 'қулла, м/с²', test: '🧪 Тақлиди ларзиш', site: '🗺 Харитаи ҲФ',
+            noMotion: 'Датчики ҳаракат дастрас нест (компютер ё HTTPS нест). «Тақлиди ларзиш»-ро пахш кунед.',
+            denied: 'Дастрасӣ ба датчики ҳаракат иҷозат дода нашуд. Онро дар танзимоти браузер иҷозат диҳед.',
+            noGeo: 'Ҷой муайян нашуд — гумон мекунем, ки шумо дар Душанбе ҳастед.', district: 'Ноҳияи наздиктарин',
+            tag: '🚨 ОГОҲИИ ФАВРӢ', iamSafe: '✅ Ман дар амон ҳастам', marked: '✅ Қайд шуд: шумо дар амон ҳастед',
+            voice: '🔊 Гӯш кардан', mute: '🔇 Бе садо', unmute: '🔔 Садо',
+        },
+    };
+
+    let lang = 'RU', running = false, muted = false, safe = false, lastAlert = null;
+    let pos = null, district = '', geoNote = '', peakMax = 0, lastSent = 0, shakeUntil = 0;
+    const samples = new Array(150).fill(0);
+    const grav = { x: 0, y: 0, z: 0 };
+    let audioCtx = null, osc = null, gain = null, sweep = null, spokenFor = null;
+
+    const $ = id => document.getElementById(id);
+    function token() {
+        try {
+            let t = localStorage.getItem('ogoh_sensor');
+            if (!t) { t = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); localStorage.setItem('ogoh_sensor', t); }
+            return t;
+        } catch (e) { return window.__tok || (window.__tok = String(Math.random()).slice(2) + Date.now()); }
+    }
+    function cookie(name) {
+        const m = document.cookie.match('(^|;)\\s*' + name + '=([^;]*)');
+        return m ? decodeURIComponent(m[2]) : '';
+    }
+    async function post(url, body) {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cookie('csrftoken') },
+            body: JSON.stringify({ token: token(), name: $('name').value.trim(), lat: pos && pos[0], lng: pos && pos[1], ...body }) });
+        return res.json();
+    }
+
+    function setLang(l) {
+        lang = l;
+        try { localStorage.setItem('ogoh_lang', l); } catch (e) { }
+        $('l-ru').className = l === 'RU' ? 'on' : ''; $('l-tj').className = l === 'TJ' ? 'on' : '';
+        const t = T[l];
+        $('t-h1').textContent = t.h1; $('t-sub').textContent = t.sub; $('name').placeholder = t.name;
+        $('start').textContent = t.start; $('t-privacy').textContent = t.privacy; $('t-rule').textContent = t.rule;
+        $('t-online').textContent = t.online; $('t-safe').textContent = t.safe; $('t-peak').textContent = t.peak;
+        $('test').textContent = t.test; $('t-site').textContent = t.site; $('a-tag').textContent = t.tag;
+        $('a-safe').textContent = safe ? t.marked : t.iamSafe; $('a-voice').textContent = t.voice; $('a-mute').textContent = muted ? t.unmute : t.mute;
+        updateStatus(); updateWhere();
+        if (lastAlert) showAlert(lastAlert);
+    }
+
+    function updateStatus() {
+        const t = T[lang], shaking = Date.now() < shakeUntil;
+        $('dot').className = 'dot ' + (running ? (shaking ? 'shake' : 'on') : '');
+        $('status').textContent = running ? (shaking ? t.shake : t.on) : t.off;
+    }
+    function updateWhere() {
+        const t = T[lang];
+        $('where').textContent = (geoNote ? T[lang].noGeo + ' ' : '') + (district ? `${t.district}: ${district}` : '');
+    }
+
+    // ---------- акселерометр ----------
+    function onMotion(e) {
+        const a = e.accelerationIncludingGravity;
+        let mag;
+        if (e.acceleration && e.acceleration.x != null) {
+            mag = Math.hypot(e.acceleration.x, e.acceleration.y, e.acceleration.z);
+        } else if (a && a.x != null) {
+            grav.x = .9 * grav.x + .1 * a.x; grav.y = .9 * grav.y + .1 * a.y; grav.z = .9 * grav.z + .1 * a.z;
+            mag = Math.hypot(a.x - grav.x, a.y - grav.y, a.z - grav.z);
+        } else return;
+        window.__motionSeen = true;
+        push(mag);
+    }
+    function push(mag) {
+        samples.push(mag); samples.shift();
+        if (mag > peakMax) { peakMax = mag; $('c-peak').textContent = peakMax.toFixed(1); }
+        if (mag >= THRESHOLD && Date.now() - lastSent > 1500) sendShake(mag);
+    }
+    async function sendShake(peak) {
+        lastSent = Date.now(); shakeUntil = Date.now() + 1200; updateStatus();
+        if (navigator.vibrate) navigator.vibrate(80);
+        try { const r = await post(URLS.shake, { peak }); handleAlert(r.alert); } catch (e) { }
+    }
+
+    function draw() {
+        const c = $('graph'), g = c.getContext('2d'), w = c.width, h = c.height, max = Math.max(12, THRESHOLD * 2);
+        g.clearRect(0, 0, w, h);
+        g.strokeStyle = '#1e293b'; g.lineWidth = 1;
+        for (let y = 0; y < h; y += 30) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+        const ty = h - THRESHOLD / max * h;
+        g.strokeStyle = '#ef4444'; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(0, ty); g.lineTo(w, ty); g.stroke(); g.setLineDash([]);
+        g.fillStyle = '#ef4444'; g.font = 'bold 18px sans-serif'; g.fillText(THRESHOLD + ' м/с²', 8, ty - 6);
+        g.strokeStyle = '#22d3ee'; g.lineWidth = 3; g.beginPath();
+        samples.forEach((v, i) => { const x = i / (samples.length - 1) * w, y = h - Math.min(v, max) / max * h; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+        g.stroke();
+        if (Date.now() > shakeUntil && $('dot').classList.contains('shake')) updateStatus();
+        requestAnimationFrame(draw);
+    }
+
+    // ---------- сирена и голос ----------
+    function sirenOn() {
+        if (muted || !audioCtx || osc) return;
+        osc = audioCtx.createOscillator(); gain = audioCtx.createGain();
+        osc.type = 'sawtooth'; gain.gain.value = .18; osc.connect(gain); gain.connect(audioCtx.destination); osc.start();
+        let up = true;
+        sweep = setInterval(() => { osc.frequency.linearRampToValueAtTime(up ? 1250 : 650, audioCtx.currentTime + .6); up = !up; }, 650);
+        if (navigator.vibrate) navigator.vibrate([600, 300, 600, 300, 600, 300, 600]);
+    }
+    function sirenOff() {
+        clearInterval(sweep); sweep = null;
+        if (osc) { try { osc.stop(); } catch (e) { } osc = null; }
+        if (navigator.vibrate) navigator.vibrate(0);
+    }
+    function speak(alert) {
+        if (!('speechSynthesis' in window) || !alert || !alert.text) return;
+        const txt = alert.text[lang];
+        const u = new SpeechSynthesisUtterance(`${txt.title}. ${txt.instruction}`);
+        const voices = speechSynthesis.getVoices();
+        const voice = voices.find(v => v.lang.startsWith(lang === 'TJ' ? 'tg' : 'ru')) || voices.find(v => v.lang.startsWith('ru'));
+        if (voice) u.voice = voice;
+        u.lang = voice ? voice.lang : 'ru-RU'; u.rate = .95;
+        speechSynthesis.cancel(); speechSynthesis.speak(u);
+    }
+
+    // ---------- тревога ----------
+    function handleAlert(alert) {
+        if (!alert) return;
+        if (alert.active) {
+            const isNew = !lastAlert || lastAlert.key !== alert.key;
+            if (isNew) { safe = false; spokenFor = null; }
+            lastAlert = alert;
+            showAlert(alert);
+            if (!safe) sirenOn();
+            if (spokenFor !== alert.key && !safe) { spokenFor = alert.key; setTimeout(() => speak(alert), 1500); }
+        } else if (lastAlert) {
+            lastAlert = null; safe = false;
+            $('alert').className = ''; sirenOff();
+            if ('speechSynthesis' in window) speechSynthesis.cancel();
+        }
+    }
+    function showAlert(alert) {
+        const txt = alert.text ? alert.text[lang] : { badge: '', title: '', instruction: '' };
+        $('a-badge').textContent = txt.badge; $('a-title').textContent = txt.title; $('a-text').textContent = txt.instruction;
+        $('a-safe').textContent = safe ? T[lang].marked : T[lang].iamSafe;
+        $('alert').className = 'show' + (safe ? ' safe' : '');
+    }
+    $('a-safe').onclick = async () => {
+        if (safe) return;
+        safe = true; sirenOff(); showAlert(lastAlert);
+        try { await post(URLS.safe, {}); } catch (e) { }
+    };
+    $('a-voice').onclick = () => speak(lastAlert);
+    $('a-mute').onclick = () => { muted = !muted; muted ? sirenOff() : (!safe && lastAlert && sirenOn()); setLang(lang); };
+
+    // ---------- связь с сервером ----------
+    async function ping() {
+        try {
+            const r = await post(URLS.ping, {});
+            $('c-online').textContent = r.online; $('c-safe').textContent = r.safe;
+            if (r.district && r.district !== district) { district = r.district; updateWhere(); }
+            handleAlert(r.alert);
+        } catch (e) { }
+    }
+
+    function locate() {
+        return new Promise(resolve => {
+            const fallback = () => { geoNote = 'x'; pos = [DUSHANBE[0] + (Math.random() - .5) * .02, DUSHANBE[1] + (Math.random() - .5) * .03]; resolve(); };
+            if (!navigator.geolocation) return fallback();
+            navigator.geolocation.getCurrentPosition(p => { pos = [p.coords.latitude, p.coords.longitude]; resolve(); }, fallback,
+                { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+        });
+    }
+
+    $('start').onclick = async () => {
+        $('start').disabled = true;
+        try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch (e) { }
+        if ('speechSynthesis' in window) speechSynthesis.getVoices();
+        let motionOk = typeof DeviceMotionEvent !== 'undefined';
+        if (motionOk && typeof DeviceMotionEvent.requestPermission === 'function') {   // iPhone
+            try { motionOk = (await DeviceMotionEvent.requestPermission()) === 'granted'; }
+            catch (e) { motionOk = false; }
+            if (!motionOk) $('warn').textContent = T[lang].denied;
+        }
+        if (motionOk) window.addEventListener('devicemotion', onMotion);
+        await locate();
+        try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { }
+        running = true;
+        $('setup').style.display = 'none'; $('live').style.display = '';
+        updateStatus(); updateWhere(); draw();
+        ping(); setInterval(ping, 2000);
+        setTimeout(() => { if (!window.__motionSeen && !$('warn').textContent) $('warn').textContent = T[lang].noMotion; }, 3000);
+    };
+    $('test').onclick = () => push(THRESHOLD + 2 + Math.random() * 3);
+
+    try { const l = localStorage.getItem('ogoh_lang'); if (l === 'TJ' || l === 'RU') lang = l; } catch (e) { }
+    setLang(lang);
+</script>
+</body>
+</html>

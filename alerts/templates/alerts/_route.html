@@ -1,0 +1,140 @@
+{# Маршрут до ближайшего ПВР и ПВР на настоящей карте. Подключается после _live_sensors.html. #}
+<style>
+    .rt-pvr { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 6px; background: #059669; border: 2px solid #a7f3d0;
+              color: #fff; font: 900 11px Inter, sans-serif; box-shadow: 0 0 10px #10b981; }
+    .rt-me { width: 100%; height: 100%; border-radius: 50%; background: #3b82f6; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(59, 130, 246, .3); }
+</style>
+<script>
+(function () {
+    const T = {
+        RU: { check: '🏠 Проверь свой дом', btn: '🧭 Маршрут до ПВР', finding: 'Ищу вас и ближайший ПВР…', walk: 'пешком', min: 'мин', km: 'км', to: 'До',
+              noGeo: 'Место не определено — маршрут от центра выбранного района', straight: 'Маршрут по дорогам не загрузился — показано направление по прямой',
+              close: '✕', cap: 'вместимость', you: 'Вы здесь', nothing: 'ПВР с координатами не найдены. Добавьте широту/долготу в админке.' },
+        TJ: { check: '🏠 Хонаатро санҷ', btn: '🧭 Роҳ то НҶМ', finding: 'Шумо ва НҶМ-и наздиктаринро меҷӯям…', walk: 'пиёда', min: 'дақ', km: 'км', to: 'То',
+              noGeo: 'Ҷой муайян нашуд — роҳ аз маркази ноҳияи интихобшуда', straight: 'Роҳ аз рӯи кӯчаҳо бор нашуд — самти рост нишон дода шуд',
+              close: '✕', cap: 'ғунҷоиш', you: 'Шумо дар ин ҷо', nothing: 'НҶМ бо координатҳо ёфт нашуд. Дар админка арз/тӯлро илова кунед.' },
+    };
+    const t = () => T[currentLang] || T.RU;
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const shelters = sheltersData.filter(s => s.lat != null && s.lng != null);
+    function km(a1, o1, a2, o2) {
+        const r = Math.PI / 180, x = Math.sin((a2 - a1) * r / 2) ** 2 + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin((o2 - o1) * r / 2) ** 2;
+        return 12742 * Math.asin(Math.sqrt(x));
+    }
+
+    // кнопка в шапке карты и панель результата на настоящей карте
+    const titleRow = window.ogohToolbar();
+    const btn = document.createElement('button');
+    btn.id = 'rt-btn';
+    btn.className = 'px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold ml-1';
+    titleRow.appendChild(btn);
+    const checkLink = document.createElement('a');
+    checkLink.href = "{% url 'alerts:check' %}";
+    checkLink.className = 'px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-bold ml-1';
+    titleRow.appendChild(checkLink);
+    const layer = document.getElementById('real-map-layer');
+    const panel = document.createElement('div');
+    panel.id = 'rt-panel';
+    panel.className = 'absolute top-12 left-14 right-3 sm:right-auto z-[600] hidden max-w-sm px-3 py-2 rounded-xl bg-slate-900/95 border border-emerald-500/50 text-[12px] text-slate-200 shadow-2xl';
+    if (layer) layer.appendChild(panel);
+
+    let pvrLayer = null, routeLayer = null;
+    function ensureLayers() {
+        const map = window.ogohRealMap;
+        if (!map || !window.L) return null;
+        if (!pvrLayer) {
+            pvrLayer = L.layerGroup().addTo(map);
+            routeLayer = L.layerGroup().addTo(map);
+        }
+        return map;
+    }
+    function renderShelterMarkers() {
+        const map = ensureLayers();
+        if (!map) return;
+        pvrLayer.clearLayers();
+        shelters.forEach(s => {
+            L.marker([s.lat, s.lng], { zIndexOffset: 300, icon: L.divIcon({ className: '', html: '<div class="rt-pvr">П</div>', iconSize: [20, 20] }) })
+                .bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.addr)}<br>${esc(t().cap)}: ${esc(s.cap)}<br>
+                    <a href="#" onclick="ogohRouteTo(${s.lat}, ${s.lng}); return false;">${esc(t().btn)}</a>`)
+                .addTo(pvrLayer);
+        });
+    }
+
+    function myPosition() {
+        return new Promise(resolve => {
+            const fallback = () => {
+                const d = (districtsByRegion[selectedRegionKey] || []).find(x => x.id === selectedDistrictId);
+                resolve({ lat: d && d.lat != null ? d.lat : 38.5598, lng: d && d.lng != null ? d.lng : 68.787, approx: true });
+            };
+            if (!navigator.geolocation) return fallback();
+            navigator.geolocation.getCurrentPosition(p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }), fallback,
+                { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+        });
+    }
+
+    async function routeTo(target) {
+        if (!document.getElementById('real-map-layer').classList.contains('open')) document.getElementById('rm-mode-real').click();
+        const map = ensureLayers();
+        const L_ = t();
+        panel.classList.remove('hidden');
+        if (!map) { panel.textContent = L_.nothing; return; }
+        panel.textContent = L_.finding;
+        const me = await myPosition();
+        let dest = target;
+        if (!dest) {
+            if (!shelters.length) { panel.textContent = L_.nothing; return; }
+            dest = shelters.filter(s => s.status !== 'Не готов')
+                .map(s => ({ ...s, d: km(me.lat, me.lng, s.lat, s.lng) })).sort((a, b) => a.d - b.d)[0];
+        } else {
+            dest = shelters.find(s => Math.abs(s.lat - dest.lat) < 1e-4 && Math.abs(s.lng - dest.lng) < 1e-4) || { ...dest, name: 'ПВР', addr: '' };
+        }
+        routeLayer.clearLayers();
+        let coords = null, meters = null, seconds = null, straight = false;
+        try {
+            const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+            const r = await fetch(url);
+            const j = await r.json();
+            if (j.routes && j.routes[0]) {
+                coords = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+                meters = j.routes[0].distance; seconds = j.routes[0].duration;
+            }
+        } catch (e) { /* сервис маршрутов недоступен */ }
+        if (!coords) {
+            straight = true;
+            coords = [[me.lat, me.lng], [dest.lat, dest.lng]];
+            meters = km(me.lat, me.lng, dest.lat, dest.lng) * 1000; seconds = meters / 1.3;   // ~5 км/ч
+        }
+        L.polyline(coords, { color: '#10b981', weight: 9, opacity: .25 }).addTo(routeLayer);
+        L.polyline(coords, { color: '#34d399', weight: 4, dashArray: straight ? '8 8' : null }).addTo(routeLayer);
+        L.marker([me.lat, me.lng], { icon: L.divIcon({ className: '', html: '<div class="rt-me"></div>', iconSize: [16, 16] }) })
+            .bindTooltip(L_.you, { permanent: true, direction: 'top', offset: [0, -10], className: 'rm-label' }).addTo(routeLayer);
+        map.fitBounds(coords, { padding: [60, 60], maxZoom: 16 });
+        const mins = Math.max(1, Math.round(seconds / 60));
+        panel.innerHTML = `<div class="flex justify-between gap-3"><b class="text-emerald-300">${esc(L_.to)}: ${esc(dest.name)}</b>
+                <button id="rt-close" class="text-slate-400 hover:text-white">${L_.close}</button></div>
+            <div class="mt-1 text-white font-extrabold text-base">${(meters / 1000).toFixed(1)} ${L_.km} • ~${mins} ${L_.min} ${L_.walk}</div>
+            ${dest.addr ? `<div class="text-slate-400">${esc(dest.addr)}</div>` : ''}
+            ${me.approx ? `<div class="text-amber-400 mt-1">${esc(L_.noGeo)}</div>` : ''}
+            ${straight ? `<div class="text-amber-400 mt-1">${esc(L_.straight)}</div>` : ''}`;
+        document.getElementById('rt-close').onclick = () => { routeLayer.clearLayers(); panel.classList.add('hidden'); };
+    }
+    window.ogohRouteTo = (lat, lng) => routeTo(lat != null ? { lat, lng } : null);
+    btn.onclick = () => routeTo(null);
+
+    const prevRender = renderStaticMapDots;
+    renderStaticMapDots = function () { prevRender(); btn.textContent = t().btn; checkLink.textContent = t().check; renderShelterMarkers(); };
+
+    window.addEventListener('load', () => {
+        btn.textContent = t().btn; checkLink.textContent = t().check;
+        setTimeout(() => {
+            renderShelterMarkers();
+            const m = new URLSearchParams(location.search).get('route');   // ?route=lat,lng из «Проверь свой дом»
+            if (m) {
+                const [lat, lng] = m.split(',').map(Number);
+                document.getElementById('tajikistan-svg-map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                routeTo(isFinite(lat) && isFinite(lng) ? { lat, lng } : null);
+            }
+        }, 300);
+    });
+})();
+</script>

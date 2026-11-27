@@ -1,0 +1,267 @@
+{# Настоящая карта (OpenStreetMap через Leaflet) в том же окне, что и тактическая схема. Подключается после _district_zoom.html. #}
+{% include "alerts/_leaflet_loader.html" %}
+<style>
+    #real-map-layer { position: absolute; inset: 0; z-index: 15; display: none; background: #040812; }
+    #real-map-layer.open { display: block; }
+    #real-map { position: absolute; inset: 0; }
+    #real-map .leaflet-control-attribution { background: rgba(15, 23, 42, .8); color: #94a3b8; font-size: 10px; }
+    #real-map .leaflet-control-attribution a { color: #7dd3fc; }
+    #real-map .leaflet-control-layers, #real-map .leaflet-bar a { background: #0f172a; color: #e2e8f0; border-color: #334155; }
+    #real-map .leaflet-control-layers-expanded { font-size: 12px; }
+    .rm-icon { background: none; border: none; }
+    .rm-dot { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 8px currentColor; }
+    .rm-dot.capital { border: 3px solid #38bdf8; border-radius: 4px; transform: rotate(45deg); }
+    .rm-dot.selected { outline: 3px dashed #fde047; outline-offset: 4px; }
+    .rm-dot.hit::after, .rm-dot.pulse::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 3px solid currentColor; animation: rm-pulse 1.6s ease-out infinite; }
+    .rm-dot.hit::after { border-color: #ef4444; }
+    @keyframes rm-pulse { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(2.2); opacity: 0; } }
+    .rm-label { background: rgba(15, 23, 42, .85) !important; color: #e2e8f0 !important; border: 1px solid #334155 !important;
+                font: 700 11px Inter, sans-serif; padding: 1px 6px !important; border-radius: 6px !important; box-shadow: none !important; }
+    .rm-label::before { display: none; }
+    .rm-epic { color: #ef4444; }
+    .rm-epic span { display: block; width: 16px; height: 16px; border-radius: 50%; background: currentColor; border: 3px solid #fff; box-shadow: 0 0 14px currentColor; }
+    .rm-epic span::after { content: ''; position: absolute; inset: -10px; border-radius: 50%; border: 3px solid currentColor; animation: rm-pulse 1.4s ease-out infinite; }
+</style>
+
+<script>
+(function () {
+    const STATUS_COLOR = { high: '#ef4444', moderate: '#f59e0b', quiet: '#10b981' };
+    const TJ_BOUNDS = [[36.6, 67.3], [41.1, 75.2]];
+    const T = {
+        RU: { scheme: 'Схема', real: 'Карта', allTj: '← Вся карта РТ', noLeaflet: 'Настоящая карта не загрузилась: не удалось скачать библиотеку карты Leaflet.', fix: 'Проверьте интернет или один раз выполните в терминале: python manage.py get_leaflet', retry: '↻ Повторить', showScheme: '◈ Показать схему', loading: 'Загружаю карту…', tilesBad: 'Тайлы не грузятся — переключаю источник карты…',
+              dark: 'Тёмная', osm: 'Обычная (OSM)', sat: 'Спутник', epic: 'Эпицентр', radius: 'Радиус', km: 'км',
+              hint: 'Двойной клик по точке — приблизить к улицам', st: { high: 'Активная угроза', moderate: 'Предполагаемый риск', quiet: 'Спокойно' } },
+        TJ: { scheme: 'Нақша', real: 'Харита', allTj: '← Тамоми харитаи ҶТ', noLeaflet: 'Харитаи воқеӣ бор нашуд: китобхонаи Leaflet боргирӣ нашуд.', fix: 'Интернетро санҷед ё як бор дар терминал иҷро кунед: python manage.py get_leaflet', retry: '↻ Боз кӯшиш', showScheme: '◈ Нақшаро нишон деҳ', loading: 'Харита бор мешавад…', tilesBad: 'Тайлҳо бор намешаванд — манбаъ иваз мешавад…',
+              dark: 'Торик', osm: 'Оддӣ (OSM)', sat: 'Моҳвора', epic: 'Эпимарказ', radius: 'Радиус', km: 'км',
+              hint: 'Клики дукарата — наздик кардан то кӯчаҳо', st: { high: 'Хатари фаъол', moderate: 'Хатари эҳтимолӣ', quiet: 'Ором' } },
+    };
+    const t = () => T[currentLang] || T.RU;
+    const nm = d => (currentLang === 'TJ' ? d.nameTj : d.nameRu);
+
+    const mapSvg = document.getElementById('tajikistan-svg-map');
+    const mapBox = mapSvg.parentElement;
+    const layer = document.createElement('div');
+    layer.id = 'real-map-layer';
+    layer.innerHTML = `<div id="real-map"></div>
+        <button id="rm-all" class="absolute top-3 right-3 z-[500] hidden px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-lg"></button>
+        <div id="rm-hint" class="absolute top-3 left-14 z-[500] hidden sm:block px-2 py-1 rounded-md bg-slate-900/85 border border-slate-700 text-[10.5px] text-slate-300"></div>
+        <div id="rm-status" style="position:absolute;inset:0;z-index:700;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(4,8,18,.92);text-align:center"></div>`;
+    mapBox.appendChild(layer);
+
+    // переключатель «Схема / Карта» в шапке карты
+    // отдельная строка кнопок под заголовком карты (в строке заголовка они не помещались)
+    window.ogohToolbar = window.ogohToolbar || function () {
+        let bar = document.getElementById('ogoh-map-toolbar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.id = 'ogoh-map-toolbar';
+            bar.className = 'flex flex-wrap items-center gap-1.5';
+            const firstRow = document.getElementById('map-title').closest('.flex.flex-wrap');
+            firstRow.insertAdjacentElement('afterend', bar);
+        }
+        return bar;
+    };
+    const titleRow = window.ogohToolbar();
+    const toggle = document.createElement('div');
+    toggle.className = 'flex items-center bg-slate-950 p-0.5 rounded-lg border border-cyan-700/60 text-xs';
+    toggle.innerHTML = `<button id="rm-mode-real" class="px-3 py-1 rounded font-bold transition"></button>
+                        <button id="rm-mode-scheme" class="px-3 py-1 rounded font-bold transition"></button>`;
+    titleRow.appendChild(toggle);
+
+    let map = null, markersLayer = null, threatLayer = null;
+    let realMode = true;
+    try { realMode = localStorage.getItem('ogoh_map_mode') !== 'scheme'; } catch (e) { /* нет хранилища */ }
+
+    function initMap() {
+        if (map || !window.L) return !!map;
+        map = L.map('real-map', { zoomControl: true, minZoom: 6, maxBounds: [[35.5, 65.5], [42.2, 77]], worldCopyJump: false });
+        const L_ = t();
+        const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            subdomains: 'abcd', maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        });
+        const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        });
+        const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 18, attribution: 'Tiles &copy; Esri',
+        });
+        dark.addTo(map);
+        // если тайлы не грузятся (сайт заблокирован или недоступен) — переключаемся на следующий источник
+        const bases = [dark, osm, sat];
+        bases.forEach((layerTiles, i) => {
+            let ok = 0, bad = 0;
+            layerTiles.on('tileload', () => { ok++; });
+            layerTiles.on('tileerror', () => {
+                bad++;
+                if (bad === 6 && ok === 0 && map.hasLayer(layerTiles) && bases[i + 1]) {
+                    showStatus(`<div class="text-amber-300 font-bold">${t().tilesBad}</div>`);
+                    setTimeout(hideStatus, 1500);
+                    map.removeLayer(layerTiles);
+                    bases[i + 1].addTo(map);
+                }
+            });
+        });
+        L.control.layers({ [L_.dark]: dark, [L_.osm]: osm, [L_.sat]: sat }, null, { position: 'bottomright' }).addTo(map);
+        L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+        threatLayer = L.layerGroup().addTo(map);
+        markersLayer = L.layerGroup().addTo(map);
+        map.fitBounds(TJ_BOUNDS);
+        window.ogohRealMap = map;
+        map.on('zoomend', () => layer.querySelector('#rm-all').classList.toggle('hidden', map.getZoom() <= 8));
+        return true;
+    }
+
+    function allDistricts() {
+        const out = [];
+        Object.keys(districtsByRegion).forEach(regKey => districtsByRegion[regKey].forEach(d => out.push({ regKey, d })));
+        return out.filter(({ d }) => d.lat != null && d.lng != null);
+    }
+
+    function passesFilters(regKey, d) {
+        if (staticRegionFilter !== 'all' && staticRegionFilter !== regKey) return false;
+        if (staticMapFilter !== 'all' && d.status !== staticMapFilter) return false;
+        if (staticHazardFilter !== 'all' && d.hazardType !== staticHazardFilter) return false;
+        return true;
+    }
+
+    // эпицентр сценария = район, ближайший к точке эпицентра на схеме
+    function epicenterOf(scen) {
+        if (scen.lat != null && scen.lng != null) return { lat: scen.lat, lng: scen.lng };   // эпицентр от телефонов
+        let best = null, bestDist = Infinity;
+        allDistricts().forEach(({ d }) => {
+            const dist = Math.hypot(d.svgX - scen.svgX, d.svgY - scen.svgY);
+            if (dist < bestDist) { bestDist = dist; best = d; }
+        });
+        return best;
+    }
+
+    function renderReal() {
+        if (!realMode || !map) return;
+        const L_ = t();
+        markersLayer.clearLayers();
+        threatLayer.clearLayers();
+        const scen = alertSimActive ? alertScenarios[currentAlertScenario] : null;
+
+        if (scen) {
+            const epic = epicenterOf(scen);
+            const m = String(scen.RU.radiusLabel || '').match(/\d+/);
+            const radiusKm = m ? Number(m[0]) : scen.svgRadius * 0.75;
+            if (epic) {
+                L.circle([epic.lat, epic.lng], { radius: radiusKm * 1000, color: scen.colorMain, weight: 2.5, dashArray: '10 6',
+                    fillColor: scen.colorMain, fillOpacity: .14 }).addTo(threatLayer);
+                [0.33, 0.66].forEach(f => L.circle([epic.lat, epic.lng], { radius: radiusKm * 1000 * f, color: scen.colorSec,
+                    weight: 1.5, fill: false, opacity: .7 }).addTo(threatLayer));
+                L.marker([epic.lat, epic.lng], { interactive: false,
+                    icon: L.divIcon({ className: 'rm-icon rm-epic', html: `<span style="color:${scen.colorMain}"></span>`, iconSize: [16, 16] }) })
+                    .bindTooltip(`${L_.epic} • ${L_.radius} ${radiusKm} ${L_.km}`, { permanent: true, direction: 'top', offset: [0, -12], className: 'rm-label' })
+                    .addTo(threatLayer);
+            }
+        }
+
+        const visible = [];
+        allDistricts().forEach(({ regKey, d }) => {
+            if (!passesFilters(regKey, d)) return;
+            visible.push([d.lat, d.lng]);
+            const color = STATUS_COLOR[d.status] || STATUS_COLOR.quiet;
+            const size = d.isCapital ? 18 : d.status === 'high' ? 18 : d.status === 'moderate' ? 15 : 12;
+            const cls = ['rm-dot', d.isCapital ? 'capital' : '', d.status === 'high' ? 'pulse' : '',
+                         scen && scen.affectedIds.includes(d.id) ? 'hit' : '', selectedDistrictId === d.id ? 'selected' : ''].join(' ');
+            const marker = L.marker([d.lat, d.lng], {
+                icon: L.divIcon({ className: 'rm-icon', iconSize: [size, size],
+                    html: `<span class="${cls}" style="background:${color};color:${color}"></span>` }),
+                zIndexOffset: d.status === 'high' ? 500 : d.isCapital ? 400 : 0,
+            });
+            marker.bindTooltip(nm(d), { permanent: true, direction: 'bottom', offset: [0, size / 2 + 2], className: 'rm-label' });
+            marker.on('click', () => selectDistrictDetail(regKey, d.id));
+            marker.on('dblclick', e => { L.DomEvent.stop(e); flyToDistrict(regKey, d.id); });
+            marker.addTo(markersLayer);
+        });
+        map.doubleClickZoom.disable();
+        layer.dataset.visible = visible.length;
+    }
+
+    function flyToDistrict(regKey, id) {
+        const d = (districtsByRegion[regKey] || []).find(x => x.id === id);
+        if (!d || d.lat == null) return;
+        if (selectedDistrictId !== id) selectDistrictDetail(regKey, id);
+        map.flyTo([d.lat, d.lng], d.isCapital ? 13 : 13, { duration: 1.2 });
+    }
+
+    function fitVisible() {
+        if (!map) return;
+        const pts = allDistricts().filter(({ regKey, d }) => passesFilters(regKey, d)).map(({ d }) => [d.lat, d.lng]);
+        if (staticRegionFilter !== 'all' && pts.length) map.flyToBounds(pts, { padding: [40, 40], maxZoom: 10, duration: .8 });
+        else map.flyToBounds(TJ_BOUNDS, { duration: .8 });
+    }
+
+    function updateTexts() {
+        const L_ = t();
+        const realBtn = document.getElementById('rm-mode-real'), schemeBtn = document.getElementById('rm-mode-scheme');
+        realBtn.textContent = '🗺 ' + L_.real;
+        schemeBtn.textContent = '◈ ' + L_.scheme;
+        const on = 'px-3 py-1 rounded font-bold transition bg-cyan-600 text-white';
+        const off = 'px-3 py-1 rounded font-bold transition text-slate-400 hover:text-white';
+        realBtn.className = realMode ? on : off;
+        schemeBtn.className = realMode ? off : on;
+        layer.querySelector('#rm-all').textContent = L_.allTj;
+        layer.querySelector('#rm-hint').textContent = L_.hint;
+    }
+
+    const statusBox = layer.querySelector('#rm-status');
+    function showStatus(html) { statusBox.innerHTML = html; statusBox.style.display = 'flex'; }
+    function hideStatus() { statusBox.style.display = 'none'; }
+
+    async function setMode(real, force) {
+        if (real && !window.L) {
+            realMode = true;
+            layer.classList.add('open');
+            updateTexts();
+            showStatus(`<div class="text-slate-300 font-bold">${t().loading}</div>`);
+            const ok = await window.ogohLoadLeaflet(force);
+            if (!ok) {
+                const L_ = t();
+                showStatus(`<div style="max-width:420px">
+                    <div class="text-amber-400 font-extrabold text-sm">⚠ ${L_.noLeaflet}</div>
+                    <div class="text-slate-400 text-xs mt-2">${L_.fix}</div>
+                    <div class="mt-3 flex gap-2 justify-center">
+                        <button id="rm-retry" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold">${L_.retry}</button>
+                        <button id="rm-to-scheme" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600">${L_.showScheme}</button>
+                    </div></div>`);
+                document.getElementById('rm-retry').onclick = () => setMode(true, true);
+                document.getElementById('rm-to-scheme').onclick = () => setMode(false);
+                return;
+            }
+        }
+        hideStatus();
+        realMode = real;
+        try { localStorage.setItem('ogoh_map_mode', real ? 'real' : 'scheme'); } catch (e) { /* нет хранилища */ }
+        if (real && document.getElementById('district-zoom-layer').classList.contains('open')) closeDistrictZoom();
+        layer.classList.toggle('open', real);
+        updateTexts();
+        if (real) {
+            initMap();
+            map.invalidateSize();
+            renderReal();
+        }
+    }
+
+    document.getElementById('rm-mode-real').onclick = () => setMode(true);
+    document.getElementById('rm-mode-scheme').onclick = () => setMode(false);
+    layer.querySelector('#rm-all').onclick = () => map && map.flyToBounds(TJ_BOUNDS, { duration: 1 });
+
+    // ---------- встраиваемся в функции страницы ----------
+    const prevRender = renderStaticMapDots;
+    renderStaticMapDots = function () { prevRender(); renderReal(); updateTexts(); };
+    const prevRegion = filterMapRegion;
+    filterMapRegion = function (regKey) { prevRegion(regKey); if (realMode) fitVisible(); };
+    // «Приблизить район» на настоящей карте — подлёт к улицам района
+    const prevOpenZoom = window.openDistrictZoom;
+    window.openDistrictZoom = function (regKey, id) {
+        if (realMode && map) return flyToDistrict(regKey, id);
+        return prevOpenZoom(regKey, id);
+    };
+
+    window.addEventListener('load', () => setMode(realMode));
+})();
+</script>

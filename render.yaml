@@ -1,0 +1,24 @@
+# Blueprint для Render: New → Blueprint → выберите этот репозиторий.
+services:
+  - type: web
+    name: ogoh
+    runtime: python
+    plan: free
+    buildCommand: "bash build.sh"
+    # 1 процесс (SQLite и Telegram-бот внутри сайта), несколько потоков для запросов
+    startCommand: "gunicorn config.wsgi:application --workers 1 --threads 8 --timeout 60"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_SUPERUSER_USERNAME
+        value: admin
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: OGOH_BOT_IN_WEB
+        value: "1"

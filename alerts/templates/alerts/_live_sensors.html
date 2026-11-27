@@ -1,0 +1,196 @@
+{# Сеть телефонов-сейсмодатчиков на главной странице. Подключается после _real_map.html. #}
+<style>
+    .lp-icon { background: none; border: none; }
+    .lp-ph { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; background: #22d3ee; border: 1.5px solid #fff; box-shadow: 0 0 8px #22d3ee; }
+    .lp-ph.shake { background: #f59e0b; box-shadow: 0 0 14px #f59e0b; }
+    .lp-ph.shake::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid #f59e0b; animation: rm-pulse 1s ease-out infinite; }
+    .lp-ph.safe { background: #10b981; box-shadow: 0 0 10px #10b981; }
+    @keyframes lp-svg-pulse { 0% { r: 3; opacity: 1; } 100% { r: 14; opacity: 0; } }
+    .lp-svg-pulse { animation: lp-svg-pulse 1s ease-out infinite; }
+</style>
+<script>
+(function () {
+    const URL_LIVE = "{% url 'alerts:api_sensors_live' %}";
+    const URL_SENSOR = "{% url 'alerts:sensor' %}";
+    const URL_DEMO = "{% url 'alerts:presentation' %}";
+    const QR_SENSOR = "{% url 'alerts:qr' 'sensor' %}", QR_CHECK = "{% url 'alerts:qr' 'check' %}";
+    const URL_CHECK = "{% url 'alerts:check' %}", URL_POSTER = "{% url 'alerts:poster' %}";
+    const URL_LIVE_MAP = "{% url 'alerts:live' %}";
+    const T = {
+        RU: { liveMap: '🛰 Живая карта', qr: '📱 QR-коды', qrTitle: 'Наведите камеру телефона', qrSensor: '📳 Стать датчиком', qrCheck: '🏠 Проверь свой дом', poster: '🖨 Плакат для печати', close: 'Закрыть', phones: 'телефонов-датчиков', become: '📳 Стать датчиком', demo: '📽 Экран демо', listen: '🔊 Прослушать',
+              badge: (n, d) => `Толчки поймали ${n} телефонов сети «Огоҳ» • ${d}` },
+        TJ: { liveMap: '🛰 Харитаи зинда', qr: '📱 QR-кодҳо', qrTitle: 'Камераи телефонро равона кунед', qrSensor: '📳 Датчик шудан', qrCheck: '🏠 Хонаатро санҷ', poster: '🖨 Плакат барои чоп', close: 'Пӯшидан', phones: 'телефон-датчик', become: '📳 Датчик шудан', demo: '📽 Экрани намоиш', listen: '🔊 Гӯш кардан',
+              badge: (n, d) => `Ларзишро ${n} телефони шабакаи «Огоҳ» сабт кард • ${d}` },
+    };
+    const t = () => T[currentLang] || T.RU;
+    const all = [];
+    Object.values(districtsByRegion).forEach(list => list.forEach(d => { if (d.lat != null) all.push(d); }));
+
+    // --- перевод широты/долготы в координаты схемы (подбор по 29 районам методом наименьших квадратов) ---
+    function fit(key) {
+        const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
+        all.forEach(d => {
+            const r = [d.lng, d.lat, 1];
+            for (let i = 0; i < 3; i++) { b[i] += r[i] * d[key]; for (let j = 0; j < 3; j++) A[i][j] += r[i] * r[j]; }
+        });
+        for (let i = 0; i < 3; i++) {                     // метод Гаусса
+            let p = i; for (let k = i + 1; k < 3; k++) if (Math.abs(A[k][i]) > Math.abs(A[p][i])) p = k;
+            [A[i], A[p]] = [A[p], A[i]]; [b[i], b[p]] = [b[p], b[i]];
+            for (let k = i + 1; k < 3; k++) { const f = A[k][i] / A[i][i]; for (let j = i; j < 3; j++) A[k][j] -= f * A[i][j]; b[k] -= f * b[i]; }
+        }
+        const x = [0, 0, 0];
+        for (let i = 2; i >= 0; i--) { let s = b[i]; for (let j = i + 1; j < 3; j++) s -= A[i][j] * x[j]; x[i] = s / A[i][i]; }
+        return x;
+    }
+    const FX = all.length >= 3 ? fit('svgX') : [0, 0, 0], FY = all.length >= 3 ? fit('svgY') : [0, 0, 0];
+    const toSvg = (lat, lng) => [FX[0] * lng + FX[1] * lat + FX[2], FY[0] * lng + FY[1] * lat + FY[2]];
+    function km(a1, o1, a2, o2) {
+        const r = Math.PI / 180, x = Math.sin((a2 - a1) * r / 2) ** 2 + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin((o2 - o1) * r / 2) ** 2;
+        return 12742 * Math.asin(Math.sqrt(x));
+    }
+
+    // --- эпицентр, найденный телефонами, подменяет эпицентр сценария ---
+    const ORIG = JSON.parse(JSON.stringify(alertScenarios));
+    function restore() { Object.keys(ORIG).forEach(k => { alertScenarios[k] = JSON.parse(JSON.stringify(ORIG[k])); }); }
+    function patchScenario(state) {
+        restore();
+        const e = state && state.active && state.epicenter;
+        if (!e || !alertScenarios[state.key]) return;
+        const s = alertScenarios[state.key];
+        const [x, y] = toSvg(e.lat, e.lng);
+        const m = String(s.RU.radiusLabel || '').match(/\d+/);
+        const radiusKm = m ? Number(m[0]) : 120;
+        const hit = all.filter(d => km(e.lat, e.lng, d.lat, d.lng) <= radiusKm);
+        Object.assign(s, { svgX: x, svgY: y, arrowEndX: x - 100, arrowEndY: y + 29, lat: e.lat, lng: e.lng, affectedIds: hit.map(d => d.id) });
+        s.RU.badge = T.RU.badge(e.sensors, e.districtRu); s.TJ.badge = T.TJ.badge(e.sensors, e.districtTj);
+        s.RU.title = `ЗЕМЛЕТРЯСЕНИЕ! Толчки в районе: ${e.districtRu}`; s.TJ.title = `ЗАМИНЛАРЗА! Ларзиш дар ноҳияи ${e.districtTj}`;
+        s.RU.districts = hit.slice(0, 8).map(d => d.nameRu).join(', ');
+        s.TJ.districts = hit.slice(0, 8).map(d => d.nameTj).join(', ');
+    }
+    const prevApply = applyServerAlert;
+    applyServerAlert = function (state) {
+        const wasKey = alertSimActive ? currentAlertScenario : null;
+        const prevEpic = JSON.stringify(alertScenarios[state && state.key] && alertScenarios[state.key].lat);
+        patchScenario(state);
+        prevApply(state);
+        // тревога уже шла, но эпицентр поменялся — перерисовать
+        if (state && state.active && wasKey === state.key && JSON.stringify(alertScenarios[state.key].lat) !== prevEpic) setAlertScenario(state.key);
+    };
+
+    // --- счётчик и ссылки в шапке карты ---
+    const titleRow = window.ogohToolbar();
+    const badge = document.createElement('div');
+    badge.className = 'flex flex-wrap items-center gap-1 text-[11px]';
+    badge.innerHTML = `<a href="${URL_LIVE_MAP}" id="lp-live" class="px-3 py-1 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white text-xs font-extrabold shadow-lg"></a>
+        <span id="lp-count" class="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/40 text-cyan-300 font-bold"></span>
+        <a href="${URL_SENSOR}" id="lp-become" class="px-2 py-0.5 rounded bg-red-600 hover:bg-red-500 text-white font-bold"></a>
+        <a href="${URL_DEMO}" id="lp-demo" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold border border-slate-700"></a>
+        <button id="lp-qr" class="px-2 py-0.5 rounded bg-white text-black font-extrabold"></button>`;
+    titleRow.appendChild(badge);
+
+    // окно с QR-кодами (рисуются сервером, интернет не нужен)
+    const modal = document.createElement('div');
+    modal.id = 'lp-qr-modal';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(2,6,23,.85);padding:16px';
+    document.body.appendChild(modal);
+    function openQr() {
+        const L_ = t();
+        const card = (src, label, href) => `<a href="${href}" style="display:block;background:#fff;border-radius:16px;padding:14px;text-align:center;color:#0f172a;text-decoration:none;font-weight:900">
+            <img src="${src}" alt="QR" style="width:220px;height:220px;image-rendering:pixelated;display:block;margin:0 auto 8px">${label}</a>`;
+        modal.innerHTML = `<div style="background:#0f172a;border:1px solid #334155;border-radius:20px;padding:18px;max-width:560px;width:100%;color:#e2e8f0">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b style="font-size:18px">${L_.qrTitle}</b>
+                <button id="lp-qr-close" style="background:#1e293b;color:#fff;border:1px solid #334155;border-radius:10px;padding:6px 10px;font-weight:800">${L_.close}</button></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">${card(QR_SENSOR, L_.qrSensor, URL_SENSOR)}${card(QR_CHECK, L_.qrCheck, URL_CHECK)}</div>
+            <a href="${URL_POSTER}" style="display:inline-block;margin-top:12px;color:#7dd3fc;font-weight:800">${L_.poster}</a></div>`;
+        modal.style.display = 'flex';
+        document.getElementById('lp-qr-close').onclick = () => { modal.style.display = 'none'; };
+    }
+    modal.onclick = e => { if (e.target === modal) modal.style.display = 'none'; };
+    document.getElementById('lp-qr').onclick = openQr;
+
+    // --- кнопка «Прослушать» в баннере тревоги ---
+    const banner = document.getElementById('alert-banner');
+    const listen = document.createElement('button');
+    listen.id = 'lp-listen';
+    listen.className = 'px-3 py-1 rounded-lg text-xs font-extrabold bg-black/45 text-white hover:bg-black/65 border border-white/25 transition';
+    listen.onclick = () => {
+        if (!('speechSynthesis' in window) || !alertScenarios[currentAlertScenario]) return;
+        const c = alertScenarios[currentAlertScenario][currentLang];
+        const u = new SpeechSynthesisUtterance(`${c.title}. ${c.instruction}`);
+        const voices = speechSynthesis.getVoices();
+        const v = voices.find(v => v.lang.startsWith(currentLang === 'TJ' ? 'tg' : 'ru')) || voices.find(v => v.lang.startsWith('ru'));
+        if (v) u.voice = v; u.lang = v ? v.lang : 'ru-RU';
+        speechSynthesis.cancel(); speechSynthesis.speak(u);
+    };
+    const titleEl = document.getElementById('alert-title');
+    if (banner && titleEl) titleEl.insertAdjacentElement('afterend', listen);
+
+    // --- живые телефоны на картах ---
+    const svg = document.getElementById('tajikistan-svg-map');
+    const svgLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    svgLayer.id = 'live-phones';
+    svgLayer.setAttribute('pointer-events', 'none');
+    svg.insertBefore(svgLayer, document.getElementById('static-district-dots'));
+    let leafletLayer = null, last = null;
+
+    function renderPhones() {
+        const L_ = t();
+        document.getElementById('lp-become').textContent = L_.become;
+        document.getElementById('lp-demo').textContent = L_.demo;
+        document.getElementById('lp-qr').textContent = L_.qr;
+        document.getElementById('lp-live').textContent = L_.liveMap;
+        listen.textContent = L_.listen;
+        if (!last) return;
+        document.getElementById('lp-count').textContent = `📱 ${last.online} ${L_.phones}`;
+        svgLayer.innerHTML = '';
+        last.sensors.forEach(s => {
+            const [x, y] = toSvg(s.lat, s.lng);
+            const color = s.safe ? '#10b981' : s.shake ? '#f59e0b' : '#22d3ee';
+            if (s.shake) svgLayer.insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="3" fill="none" stroke="#f59e0b" stroke-width="2" class="lp-svg-pulse"/>`);
+            svgLayer.insertAdjacentHTML('beforeend', `<circle cx="${x}" cy="${y}" r="3.2" fill="${color}" stroke="#fff" stroke-width=".8"/>`);
+        });
+        const map = window.ogohRealMap;
+        if (map && window.L) {
+            if (!leafletLayer) leafletLayer = L.layerGroup().addTo(map);
+            leafletLayer.clearLayers();
+            last.sensors.forEach(s => {
+                const cls = 'lp-ph' + (s.safe ? ' safe' : s.shake ? ' shake' : '');
+                L.marker([s.lat, s.lng], { interactive: false, zIndexOffset: 800,
+                    icon: L.divIcon({ className: 'lp-icon', html: `<span class="${cls}"></span>`, iconSize: [11, 11] }) }).addTo(leafletLayer);
+            });
+        }
+    }
+
+    // статусы районов меняются в админке — главная карта обновляется сама, без перезагрузки
+    function updateDistricts(list) {
+        let changed = false, selectedChanged = false;
+        const byId = Object.fromEntries(list.map(d => [d.id, d]));
+        Object.values(districtsByRegion).forEach(items => items.forEach(d => {
+            const n = byId[d.id];
+            if (!n) return;
+            ['status', 'hazardType', 'metricRu', 'metricTj', 'pvrRu', 'pvrTj', 'timeRu', 'timeTj'].forEach(k => {
+                if (n[k] !== undefined && d[k] !== n[k]) {
+                    if (k !== 'timeRu' && k !== 'timeTj') { changed = true; if (d.id === selectedDistrictId) selectedChanged = true; }
+                    d[k] = n[k];
+                }
+            });
+        }));
+        if (selectedChanged) selectDistrictDetail(selectedRegionKey, selectedDistrictId);
+        else if (changed) renderStaticMapDots();
+    }
+
+    async function poll() {
+        try {
+            const r = await fetch(URL_LIVE, { cache: 'no-store' });
+            if (!r.ok) return;
+            last = await r.json();
+            applyServerAlert(last.alert);
+            updateDistricts(last.districts || []);
+            renderPhones();
+        } catch (e) { /* нет связи */ }
+    }
+    const prevRender = renderStaticMapDots;
+    renderStaticMapDots = function () { prevRender(); renderPhones(); };
+    window.addEventListener('load', () => { patchScenario(PAGE_DATA.alert); renderPhones(); poll(); setInterval(poll, 2000); });
+})();
+</script>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Огоҳ — плакат с QR-кодами</title>
+    <style>
+        @page { size: A4; margin: 12mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Inter, system-ui, "Segoe UI", Roboto, sans-serif; color: #0f172a; background: #e2e8f0; }
+        .sheet { width: 210mm; min-height: 297mm; margin: 10mm auto; background: #fff; padding: 14mm; display: flex; flex-direction: column; gap: 8mm; }
+        .head { display: flex; justify-content: space-between; align-items: center; border-bottom: 4px solid #dc2626; padding-bottom: 5mm; }
+        .logo { font-size: 40px; font-weight: 900; letter-spacing: 4px; }
+        .logo span { color: #dc2626; }
+        .sos { background: #dc2626; color: #fff; font-weight: 900; font-size: 30px; padding: 4px 16px; border-radius: 12px; }
+        h1 { margin: 0; font-size: 30px; line-height: 1.15; }
+        h1 small { display: block; font-size: 19px; color: #475569; margin-top: 4px; }
+        .qrs { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+        .qr { border: 3px solid #0f172a; border-radius: 16px; padding: 6mm; text-align: center; }
+        .qr img { width: 100%; max-width: 70mm; image-rendering: pixelated; }
+        .qr b { display: block; font-size: 21px; margin-top: 3mm; }
+        .qr span { display: block; font-size: 14px; color: #475569; margin-top: 1mm; }
+        .qr code { display: block; font-size: 10px; color: #64748b; margin-top: 2mm; word-break: break-all; }
+        .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5mm; }
+        .step { background: #f1f5f9; border-radius: 12px; padding: 5mm; font-size: 14px; }
+        .step b { display: block; font-size: 17px; margin-bottom: 2mm; }
+        .pvr { font-size: 13px; }
+        .pvr li { margin: 1mm 0; }
+        .foot { margin-top: auto; font-size: 11px; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 3mm; }
+        .print { position: fixed; right: 16px; top: 16px; padding: 12px 18px; border: 0; border-radius: 12px; background: #dc2626; color: #fff; font-weight: 900; font-size: 16px; cursor: pointer; }
+        @media print { body { background: #fff; } .sheet { margin: 0; width: auto; min-height: auto; padding: 0; } .print { display: none; } }
+    </style>
+</head>
+<body>
+<button class="print" onclick="print()">🖨 Распечатать</button>
+<div class="sheet">
+    <div class="head"><div class="logo">ОГО<span>Ҳ</span></div><div class="sos">112</div></div>
+    <h1>Знаешь, что делать при землетрясении?
+        <small>Медонӣ, ки ҳангоми заминларза чӣ бояд кард?</small></h1>
+    <div class="qrs">
+        <div class="qr">
+            <img src="{% url 'alerts:qr' 'check' %}" alt="QR">
+            <b>🏠 Проверь свой дом</b>
+            <span>Хонаатро санҷ • риск дома и ближайший ПВР</span>
+            <code>{{ check_url }}</code>
+        </div>
+        <div class="qr">
+            <img src="{% url 'alerts:qr' 'sensor' %}" alt="QR">
+            <b>📳 Стань сейсмодатчиком</b>
+            <span>Датчик шав • телефон поймает толчок и предупредит соседей</span>
+            <code>{{ sensor_url }}</code>
+        </div>
+    </div>
+    <div class="steps">
+        <div class="step"><b>1. Укройся</b>Под крепким столом или у несущей стены. Подальше от окон.<br><i>Паноҳ гир — зери миз ё назди девори бордор.</i></div>
+        <div class="step"><b>2. Не беги</b>Не выбегай на лестницу во время толчков. Лифтом не пользуйся.<br><i>Ба зинапоя надав, аз лифт истифода накун.</i></div>
+        <div class="step"><b>3. Выходи</b>После толчков — на открытое место или в ПВР. Перекрой газ.<br><i>Пас аз ларзиш — ба ҷойи кушода ё НҶМ.</i></div>
+    </div>
+    {% if shelters %}
+    <div class="pvr"><b>Пункты временного размещения (ПВР) / Нуқтаҳои ҷойгиркунии вақтӣ:</b>
+        <ul>{% for s in shelters %}<li><b>{{ s.name }}</b> — {{ s.address }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <div class="foot">«Огоҳ» — студенческий IT-проект системы оповещения о ЧС (прототип). Не является официальным сервисом КЧС РТ. Экстренная помощь — 112.</div>
+</div>
+</body>
+</html>

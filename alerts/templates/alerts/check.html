@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0f172a">
+    <title>Огоҳ — Проверь свой дом</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #040812; color: #e2e8f0; }
+        .wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 50px; }
+        .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .logo { font-weight: 900; letter-spacing: 2px; color: #fff; font-size: 18px; text-decoration: none; }
+        .logo span { color: #ef4444; }
+        .lang button { background: #0f172a; color: #94a3b8; border: 1px solid #334155; padding: 5px 10px; border-radius: 8px; font-weight: 800; cursor: pointer; }
+        .lang button.on { background: #0891b2; color: #fff; border-color: #0891b2; }
+        h1 { font-size: 26px; margin: 18px 0 4px; color: #fff; }
+        .sub { color: #94a3b8; margin: 0 0 6px; }
+        .count { color: #22d3ee; font-size: 13px; font-weight: 700; }
+        .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 16px; margin-top: 14px; }
+        .card h3 { margin: 0 0 10px; font-size: 15px; color: #fff; }
+        select, input[type=number] { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #020617; color: #fff; font-size: 16px; }
+        .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+        .type { display: flex; gap: 10px; align-items: center; padding: 12px; border-radius: 12px; border: 1px solid #334155; background: #020617; cursor: pointer; font-size: 14px; }
+        .type input { accent-color: #ef4444; transform: scale(1.2); }
+        .type:has(input:checked) { border-color: #ef4444; background: #1c0a0a; }
+        .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        label.chk { display: flex; gap: 10px; align-items: center; padding: 8px 0; font-size: 14px; cursor: pointer; }
+        label.chk input { transform: scale(1.25); accent-color: #10b981; }
+        .muted { color: #64748b; font-size: 12px; }
+        .big { width: 100%; margin-top: 16px; padding: 17px; border: 0; border-radius: 14px; font-size: 18px; font-weight: 900; color: #fff; cursor: pointer;
+               background: linear-gradient(90deg, #dc2626, #ea580c); box-shadow: 0 8px 30px rgba(239, 68, 68, .3); }
+        .err { color: #f87171; font-weight: 700; margin-top: 8px; }
+        #result { display: none; }
+        .gauge { display: flex; align-items: center; gap: 18px; }
+        .ring { --p: 0; --c: #10b981; width: 120px; height: 120px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+                background: conic-gradient(var(--c) calc(var(--p) * 1%), #1e293b 0); }
+        .ring b { width: 92px; height: 92px; border-radius: 50%; background: #0f172a; display: grid; place-items: center; font-size: 30px; color: #fff; }
+        .level { font-size: 24px; font-weight: 900; }
+        ul { margin: 6px 0 0; padding-left: 20px; line-height: 1.5; font-size: 14px; }
+        .bar { height: 12px; background: #1e293b; border-radius: 99px; overflow: hidden; margin: 8px 0; }
+        .bar div { height: 100%; background: linear-gradient(90deg, #f59e0b, #10b981); }
+        .shelter { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #1e293b; }
+        .shelter:last-child { border: 0; }
+        .btn { display: inline-block; padding: 9px 12px; border-radius: 10px; background: #0891b2; color: #fff; font-weight: 800; text-decoration: none; font-size: 13px; white-space: nowrap; border: 0; cursor: pointer; }
+        .btn.gray { background: #1e293b; border: 1px solid #334155; }
+        .note { color: #64748b; font-size: 12px; margin-top: 14px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="top">
+        <a class="logo" href="{% url 'alerts:index' %}">ОГО<span>Ҳ</span></a>
+        <div class="lang"><button id="l-ru" class="on">RU</button> <button id="l-tj">ТОҶ</button></div>
+    </div>
+    <h1 id="t-h1"></h1>
+    <p class="sub" id="t-sub"></p>
+    <div class="count" id="t-count"></div>
+
+    <form id="form">
+        <div class="card">
+            <h3 id="t-district"></h3>
+            <select id="district" required></select>
+        </div>
+        <div class="card">
+            <h3 id="t-type"></h3>
+            <div class="types" id="types"></div>
+        </div>
+        <div class="card">
+            <div class="two">
+                <div><h3 id="t-year"></h3><input type="number" id="year" min="1900" max="2030" placeholder="1985"></div>
+                <div><h3 id="t-floors"></h3><input type="number" id="floors" min="1" max="60" placeholder="5"></div>
+            </div>
+            <label class="chk"><input type="checkbox" id="cracks"> <span id="t-cracks"></span></label>
+            <label class="chk"><input type="checkbox" id="walls"> <span id="t-walls"></span></label>
+        </div>
+        <div class="card">
+            <h3 id="t-ready"></h3>
+            <div id="checklist"></div>
+        </div>
+        <button class="big" id="submit"></button>
+        <div class="err" id="err"></div>
+    </form>
+
+    <div id="result">
+        <div class="card">
+            <div class="gauge">
+                <div class="ring" id="ring"><b id="r-risk"></b></div>
+                <div>
+                    <div class="muted" id="r-district"></div>
+                    <div class="level" id="r-level"></div>
+                    <ul id="r-reasons"></ul>
+                </div>
+            </div>
+        </div>
+        <div class="card"><h3 id="t-tips"></h3><ul id="r-tips"></ul></div>
+        <div class="card">
+            <h3 id="t-family"></h3>
+            <div class="bar"><div id="r-bar"></div></div>
+            <div id="r-ready" style="font-weight:800"></div>
+            <ul id="r-todo"></ul>
+        </div>
+        <div class="card"><h3 id="t-shelters"></h3><div id="r-shelters"></div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+            <button class="btn gray" id="again"></button>
+            <button class="btn gray" id="share"></button>
+            <a class="btn gray" href="{% url 'alerts:sensor' %}" id="t-sensor"></a>
+        </div>
+        <p class="note" id="t-note"></p>
+    </div>
+</div>
+
+{{ page|json_script:"page" }}
+<script>
+    const PAGE = JSON.parse(document.getElementById('page').textContent);
+    const URL_CHECK = "{% url 'alerts:api_check' %}";
+    const URL_INDEX = "{% url 'alerts:index' %}";
+    const T = {
+        RU: { h1: '🏠 Проверь свой дом', sub: 'Узнайте за минуту, насколько ваш дом уязвим при землетрясении, где ближайший ПВР и что сделать уже сегодня.',
+              count: n => `Уже проверено домов: ${n}`, district: 'Где вы живёте?', type: 'Какой у вас дом?', year: 'Год постройки', floors: 'Этажей в доме',
+              cracks: 'Есть трещины в стенах или над окнами', walls: 'Была перепланировка — сносили стены', ready: 'Готова ли ваша семья?',
+              submit: 'Проверить дом', choose: 'Выберите район и тип дома', tips: 'Что делать именно в вашем доме',
+              family: 'Готовность семьи', readyText: n => `${n}% — ${n >= 80 ? 'отлично!' : n >= 40 ? 'неплохо, но есть что сделать' : 'нужно подготовиться'}`,
+              shelters: 'Ближайшие ПВР', route: '🧭 Маршрут', km: 'км', again: '↺ Проверить ещё', share: '📤 Поделиться', sensor: '📳 Стать датчиком',
+              riskOf: 'риск', note: 'Это учебная оценка для подготовки, а не заключение инженера. Для точной оценки обратитесь к специалисту по сейсмостойкости.',
+              shareText: (r, l) => `Мой дом: ${l} (${r}%). Проверь свой дом в «Огоҳ»:` },
+        TJ: { h1: '🏠 Хонаи худро санҷед', sub: 'Дар як дақиқа бифаҳмед, ки хонаи шумо ҳангоми заминларза то чӣ андоза осебпазир аст, НҶМ-и наздиктарин куҷост ва имрӯз чӣ бояд кард.',
+              count: n => `Аллакай санҷида шуд: ${n} хона`, district: 'Шумо дар куҷо зиндагӣ мекунед?', type: 'Хонаи шумо чӣ гуна аст?', year: 'Соли сохтмон', floors: 'Шумораи ошёнаҳо',
+              cracks: 'Дар деворҳо ё болои тирезаҳо тарқиш ҳаст', walls: 'Азнавсозӣ шуд — деворҳо вайрон карда шуданд', ready: 'Оилаи шумо омода аст?',
+              submit: 'Санҷидани хона', choose: 'Ноҳия ва навъи хонаро интихоб кунед', tips: 'Дар хонаи шумо чӣ бояд кард',
+              family: 'Омодагии оила', readyText: n => `${n}% — ${n >= 80 ? 'аъло!' : n >= 40 ? 'бад нест, аммо кор ҳаст' : 'бояд омода шуд'}`,
+              shelters: 'НҶМ-ҳои наздиктарин', route: '🧭 Роҳ', km: 'км', again: '↺ Боз санҷидан', share: '📤 Мубодила', sensor: '📳 Датчик шудан',
+              riskOf: 'хатар', note: 'Ин арзёбии таълимӣ барои омодагӣ аст, на хулосаи муҳандис. Барои арзёбии дақиқ ба мутахассиси устувории сейсмикӣ муроҷиат кунед.',
+              shareText: (r, l) => `Хонаи ман: ${l} (${r}%). Хонаи худро дар «Огоҳ» санҷед:` },
+    };
+    let lang = 'RU', result = null;
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const cookie = n => { const m = document.cookie.match('(^|;)\\s*' + n + '=([^;]*)'); return m ? decodeURIComponent(m[2]) : ''; };
+
+    function build() {
+        const sel = $('district'), cur = sel.value;
+        sel.innerHTML = `<option value="">—</option>` + PAGE.regions.map(r => `<optgroup label="${esc(r[lang])}">` +
+            r.districts.map(d => `<option value="${d.key}">${esc(d[lang])}</option>`).join('') + '</optgroup>').join('');
+        sel.value = cur || 'dushanbe';
+        const curType = (document.querySelector('input[name=type]:checked') || {}).value;
+        $('types').innerHTML = PAGE.types.map(t => `<label class="type"><input type="radio" name="type" value="${t.key}" ${t.key === curType ? 'checked' : ''}> ${esc(t[lang])}</label>`).join('');
+        const curChecks = [...document.querySelectorAll('input[name=check]:checked')].map(c => c.value);
+        $('checklist').innerHTML = PAGE.checklist.map(c => `<label class="chk"><input type="checkbox" name="check" value="${c.key}" ${curChecks.includes(c.key) ? 'checked' : ''}> ${esc(c[lang])}</label>`).join('');
+    }
+    function setLang(l) {
+        lang = l; const t = T[l];
+        try { localStorage.setItem('ogoh_lang', l); } catch (e) { }
+        $('l-ru').className = l === 'RU' ? 'on' : ''; $('l-tj').className = l === 'TJ' ? 'on' : '';
+        ['h1', 'sub', 'district', 'type', 'year', 'floors', 'cracks', 'walls', 'ready', 'submit', 'tips', 'family', 'shelters', 'again', 'share', 'sensor', 'note']
+            .forEach(k => { const el = $('t-' + k) || $(k); if (el) el.textContent = t[k]; });
+        $('t-count').textContent = t.count(PAGE.checks);
+        build();
+        if (result) showResult();
+    }
+    $('l-ru').onclick = () => setLang('RU'); $('l-tj').onclick = () => setLang('TJ');
+
+    $('form').onsubmit = async e => {
+        e.preventDefault();
+        const type = (document.querySelector('input[name=type]:checked') || {}).value;
+        if (!$('district').value || !type) { $('err').textContent = T[lang].choose; return; }
+        $('err').textContent = '';
+        const body = { district: $('district').value, type, year: $('year').value, floors: $('floors').value,
+            cracks: $('cracks').checked, walls_removed: $('walls').checked,
+            checklist: [...document.querySelectorAll('input[name=check]:checked')].map(c => c.value) };
+        try {
+            const r = await fetch(URL_CHECK, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cookie('csrftoken') }, body: JSON.stringify(body) });
+            const data = await r.json();
+            if (!data.ok) { $('err').textContent = T[lang].choose; return; }
+            result = data; PAGE.checks++; $('t-count').textContent = T[lang].count(PAGE.checks);
+            showResult();
+        } catch (err) { $('err').textContent = String(err); }
+    };
+
+    function showResult() {
+        const t = T[lang], r = result, txt = r[lang];
+        const color = { low: '#10b981', mid: '#f59e0b', high: '#ef4444' }[r.level];
+        $('ring').style.setProperty('--p', r.risk); $('ring').style.setProperty('--c', color);
+        $('r-risk').textContent = r.risk + '%';
+        $('r-district').textContent = `${r.district[lang]} • ${t.riskOf}`;
+        $('r-level').textContent = txt.level; $('r-level').style.color = color;
+        $('r-reasons').innerHTML = txt.reasons.map(x => `<li>${esc(x)}</li>`).join('');
+        $('r-tips').innerHTML = txt.tips.map(x => `<li>${esc(x)}</li>`).join('');
+        $('r-bar').style.width = r.readiness + '%';
+        $('r-ready').textContent = t.readyText(r.readiness);
+        $('r-todo').innerHTML = txt.todo.map(x => `<li>☐ ${esc(x)}</li>`).join('');
+        $('r-shelters').innerHTML = r.shelters.map(s => `<div class="shelter"><div><b>${esc(s.name)}</b><div class="muted">${esc(s.addr)} • ≈ ${s.km} ${t.km}</div></div>
+            <a class="btn" href="${URL_INDEX}?route=${s.lat},${s.lng}">${t.route}</a></div>`).join('') || '—';
+        $('form').style.display = 'none'; $('result').style.display = 'block';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    $('again').onclick = () => { $('result').style.display = 'none'; $('form').style.display = 'block'; };
+    $('share').onclick = async () => {
+        const text = T[lang].shareText(result.risk, result[lang].level), url = location.href;
+        if (navigator.share) { try { await navigator.share({ title: 'Огоҳ', text, url }); } catch (e) { } }
+        else { try { await navigator.clipboard.writeText(`${text} ${url}`); $('share').textContent = '✓'; } catch (e) { } }
+    };
+
+    try { const l = localStorage.getItem('ogoh_lang'); if (l === 'TJ' || l === 'RU') lang = l; } catch (e) { }
+    setLang(lang);
+</script>
+</body>
+</html>

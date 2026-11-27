@@ -1,0 +1,2175 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Огоҳ — система оповещения и мониторинга ЧС (прототип)</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        tjred: '#CC0000',
+                        tjgreen: '#006600',
+                        tjgold: '#F2C94C',
+                        darkbg: '#060b16',
+                        cardbg: '#0d1526',
+                        cardborder: '#1e293b'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        @keyframes alertPulse {
+            0%, 100% { background-color: rgba(185, 28, 28, 0.96); box-shadow: 0 10px 35px -5px rgba(220, 38, 38, 0.65); }
+            50% { background-color: rgba(127, 29, 29, 0.98); box-shadow: 0 10px 45px -5px rgba(239, 68, 68, 0.85); }
+        }
+        .animate-alert-banner {
+            animation: alertPulse 1.4s infinite ease-in-out;
+        }
+
+        @keyframes waveExpand {
+            0% { transform: scale(0.15); opacity: 0.95; }
+            100% { transform: scale(1); opacity: 0; }
+        }
+        .animate-shockwave-1 {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: waveExpand 2.4s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+        }
+        .animate-shockwave-2 {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: waveExpand 2.4s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            animation-delay: 0.8s;
+        }
+        .animate-shockwave-3 {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: waveExpand 2.4s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            animation-delay: 1.6s;
+        }
+
+        @keyframes radiusDash {
+            to { stroke-dashoffset: -36; }
+        }
+        .animate-radius-border {
+            animation: radiusDash 1.5s linear infinite;
+        }
+
+        @keyframes dotPulse {
+            0%, 100% { transform: scale(1); opacity: 0.55; }
+            50% { transform: scale(1.7); opacity: 0.12; }
+        }
+        .pulse-active-dot {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: dotPulse 1.8s infinite ease-in-out;
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #060b16; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #3b82f6; }
+    </style>
+</head>
+<body class="bg-darkbg text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-red-600 selection:text-white">
+
+    <!-- Tajikistan Flag Top Accent Bar -->
+    <div class="h-1.5 w-full grid grid-cols-3">
+        <div class="bg-tjred"></div>
+        <div class="bg-white"></div>
+        <div class="bg-tjgreen"></div>
+    </div>
+
+    <!-- MAIN TACTICAL HEADER -->
+    <header class="bg-cardbg/95 backdrop-blur-md border-b border-cardborder sticky top-0 z-40 shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap justify-between items-center gap-3">
+            
+            <!-- Emblem & Title -->
+            <div class="flex items-center space-x-3.5">
+                <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-red-600 via-amber-500 to-emerald-600 p-0.5 flex items-center justify-center shadow-lg shadow-red-950/50 shrink-0">
+                    <div class="w-full h-full bg-slate-950 rounded-[10px] flex flex-col items-center justify-center relative">
+                        <i class="fa-solid fa-shield-halved text-amber-400 text-lg"></i>
+                        <span class="text-[8px] font-black tracking-tighter text-red-500 leading-none mt-0.5">ОГОҲ</span>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex items-center flex-wrap gap-2">
+                        <span class="font-black text-sm sm:text-base lg:text-lg text-white tracking-wide uppercase" id="header-title">ОГОҲ • СИСТЕМА ОПОВЕЩЕНИЯ</span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30" id="header-status-badge">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 mr-1.5 animate-pulse" id="status-dot"></span>
+                            <span id="status-text">Система в норме</span>
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 hidden md:block" id="header-subtitle">Студенческий прототип системы оповещения о ЧС • Душанбе</p>
+                </div>
+            </div>
+
+            <!-- Tactical Controls & Auth -->
+            <div class="flex items-center flex-wrap gap-2">
+                <!-- Dushanbe Live Clock (UTC+5) -->
+                <div class="hidden xl:flex flex-col text-right px-3 py-1 bg-slate-950 rounded-lg border border-slate-800">
+                    <span class="text-[10px] text-slate-400 font-medium" id="clock-city-label">Душанбе (UTC+5)</span>
+                    <span class="text-xs font-mono font-bold text-amber-400" id="live-clock">10:13:00</span>
+                </div>
+
+                <!-- Alert Simulation Toggle Button -->
+                <button id="sim-btn" style="display:none" class="px-3.5 py-2 rounded-lg font-extrabold text-xs flex items-center gap-2 transition-all bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/50 shadow-sm">
+                    <i class="fa-solid fa-triangle-exclamation text-sm" id="sim-btn-icon"></i>
+                    <span id="sim-btn-text">ТЕСТ ТРЕВОГИ</span>
+                </button>
+
+                <!-- Hotline 112 -->
+                <a href="tel:112" class="flex items-center gap-1.5 px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-black text-xs shadow-md shadow-red-950/50 transition-colors">
+                    <i class="fa-solid fa-phone-volume animate-bounce"></i>
+                    <span>112</span>
+                </a>
+
+                <!-- Language Switcher (RU / TJ) -->
+                <div class="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs font-bold">
+                    <button onclick="setLang('RU')" id="btn-lang-ru" class="px-2.5 py-1.5 rounded-md bg-slate-800 text-white transition-all">RU</button>
+                    <button onclick="setLang('TJ')" id="btn-lang-tj" class="px-2.5 py-1.5 rounded-md text-slate-400 hover:text-white transition-all">ТОҶ</button>
+                </div>
+
+                <!-- Top-Right Auth / Citizen Profile -->
+                <div id="auth-area" class="pl-1.5 border-l border-slate-800">
+                    <button id="guest-auth-btn" onclick="openAuthModal('register')" class="px-3.5 py-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-blue-950/50 flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-user-plus"></i>
+                        <span id="auth-btn-label">Регистрация / Войти</span>
+                    </button>
+
+                    <!-- Authenticated Citizen Profile -->
+                    <div id="user-profile-badge" class="hidden flex items-center gap-2.5 bg-slate-900 border border-slate-700 py-1 px-2.5 rounded-xl">
+                        <div class="w-7 h-7 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 text-xs">
+                            <i class="fa-solid fa-user-shield"></i>
+                        </div>
+                        <div class="flex flex-col text-left">
+                            <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                                <span id="user-display-name">Фарход Р.</span>
+                                <span class="w-2 h-2 rounded-full bg-emerald-400" title="SMS/Push активны"></span>
+                            </span>
+                            <span class="text-[10px] text-amber-400 font-mono" id="user-display-location">РРП / Душанбе</span>
+                        </div>
+                        <button onclick="logoutUser()" title="Выйти" class="p-1.5 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-lg transition">
+                            <i class="fa-solid fa-right-from-bracket text-xs"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- FULL INTERACTIVE EMERGENCY ALERT & INCIDENT TRACKING BANNER -->
+    <div id="alert-banner" class="hidden animate-alert-banner text-white border-b-2 border-yellow-400 transition-all z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-3">
+            
+            <!-- Top Row: Alert Title, Scenario Switcher & Prominent MUTE Button -->
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div class="space-y-1.5 flex-1 min-w-[280px]">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="px-2.5 py-0.5 rounded bg-yellow-400 text-black font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow">
+                            <i class="fa-solid fa-radiation animate-spin"></i>
+                            <span id="alert-tag">ЭКСТРЕННАЯ ТРЕВОГА</span>
+                        </span>
+                        <span class="text-xs font-mono bg-black/40 px-2.5 py-0.5 rounded border border-white/20 text-yellow-200" id="alert-epicenter-badge">
+                            Эпицентр: Рашт / Гарм • M 6.4 • Радиус 120 км
+                        </span>
+                    </div>
+
+                    <h2 class="text-base sm:text-xl font-black tracking-tight text-white leading-snug" id="alert-title">
+                        СЕЙСМИЧЕСКАЯ ТРЕВОГА! Землетрясение M 6.4 — Раштская долина (РРП)
+                    </h2>
+                    <p class="text-xs sm:text-sm text-red-100 font-medium" id="alert-instruction">
+                        Ожидаются сильные толчки до 6–7 баллов в Раште, Нуреке, Вахдате и Душанбе! Отключите газ и свет, укройтесь у несущих стен или выйдите на открытую площадку!
+                    </p>
+
+                    <!-- Scenario Switcher inside Alert Banner -->
+                    <div class="flex flex-wrap items-center gap-2 pt-1.5" style="display:none">
+                        <span class="text-[11px] uppercase tracking-wider text-yellow-200 font-bold" id="scenario-label">Сценарий ведения угрозы:</span>
+                        <button onclick="setAlertScenario('quake')" id="scen-btn-quake" class="px-3 py-1 rounded-lg text-xs font-extrabold bg-yellow-400 text-black shadow-md transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-house-crack"></i>
+                            <span id="scen-txt-quake">Землетрясение (Рашт • 120 км)</span>
+                        </button>
+                        <button onclick="setAlertScenario('fire')" id="scen-btn-fire" class="px-3 py-1 rounded-lg text-xs font-bold bg-black/45 text-white hover:bg-black/65 border border-white/25 transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-fire"></i>
+                            <span id="scen-txt-fire">Пожар V кл. (Бохтар • 45 км)</span>
+                        </button>
+                        <button onclick="setAlertScenario('flood')" id="scen-btn-flood" class="px-3 py-1 rounded-lg text-xs font-bold bg-black/45 text-white hover:bg-black/65 border border-white/25 transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-water"></i>
+                            <span id="scen-txt-flood">Потоп / Прорыв (Хорог • 35 км)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right Controls: Prominent MUTE Button + Countdown + Guide Action -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <button onclick="toggleMuteSiren()" id="banner-mute-btn" class="px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-wide flex items-center gap-2.5 bg-slate-950 hover:bg-slate-900 text-yellow-300 border-2 border-yellow-400 shadow-xl transition cursor-pointer">
+                        <i class="fa-solid fa-volume-high text-base text-yellow-400 animate-pulse" id="banner-mute-icon"></i>
+                        <span id="banner-mute-text">Выкл. звук (Mute)</span>
+                    </button>
+
+                    <div class="bg-black/50 px-4 py-2 rounded-xl border border-yellow-400/50 text-center min-w-[115px]">
+                        <div class="text-xl sm:text-2xl font-mono font-black text-yellow-300 leading-none" id="wave-timer">00:18</div>
+                        <div class="text-[10px] uppercase font-bold tracking-wider text-slate-200 mt-1" id="wave-timer-label">До прихода волны</div>
+                    </div>
+
+                    <button onclick="scrollToSafetyModal()" class="px-4 py-2.5 bg-yellow-400 text-black hover:bg-yellow-300 font-black text-xs uppercase rounded-xl shadow-lg transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-book-medical"></i>
+                        <span id="btn-action-text">Инструкции</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bottom Row: Live Incident Tracking Telemetry Bar -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2.5 border-t border-white/20 text-xs">
+                <div class="bg-black/35 rounded-lg px-3 py-2 border border-white/15 flex items-center justify-between">
+                    <span class="text-red-200" id="track-lbl-elapsed">Время с фиксации:</span>
+                    <span class="font-mono font-black text-yellow-300 text-sm" id="incident-elapsed-timer">00:00</span>
+                </div>
+                <div class="bg-black/35 rounded-lg px-3 py-2 border border-white/15 flex items-center justify-between">
+                    <span class="text-red-200" id="track-lbl-pop">Население в зоне риска:</span>
+                    <span class="font-mono font-black text-white text-sm" id="incident-pop-count">~1 850 000 чел.</span>
+                </div>
+                <div class="bg-black/35 rounded-lg px-3 py-2 border border-white/15 flex items-center justify-between">
+                    <span class="text-red-200" id="track-lbl-districts">Районы в радиусе ЧС:</span>
+                    <span class="font-bold text-yellow-300 truncate max-w-[195px]" id="incident-affected-list">Рашт, Сангвор, Нурек, Рогун, Вахдат, Душанбе</span>
+                </div>
+                <div class="bg-black/35 rounded-lg px-3 py-2 border border-white/15 flex items-center justify-between">
+                    <span class="text-red-200" id="track-lbl-response">Спасательные силы:</span>
+                    <span class="font-bold text-emerald-300 flex items-center gap-1" id="incident-response-status">
+                        <i class="fa-solid fa-truck-medical"></i> 28 расчетов выехали
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN DASHBOARD CONTENT -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6">
+
+        <!-- TACTICAL METRICS BAR -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="bg-cardbg rounded-xl p-3.5 border border-cardborder flex items-center justify-between shadow-sm">
+                <div>
+                    <p class="text-[11px] font-semibold text-slate-400 uppercase" id="stat-1-label">Станции мониторинга РТ</p>
+                    <p class="text-xl font-black text-emerald-400 mt-0.5">29 / 29</p>
+                    <span class="text-[10px] text-slate-500" id="stat-1-sub">4 региона • 100% онлайн</span>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center text-emerald-400 text-base">
+                    <i class="fa-solid fa-satellite-dish"></i>
+                </div>
+            </div>
+
+            <div class="bg-cardbg rounded-xl p-3.5 border border-cardborder flex items-center justify-between shadow-sm">
+                <div>
+                    <p class="text-[11px] font-semibold text-slate-400 uppercase" id="stat-2-label">Сейсмика (24ч)</p>
+                    <p class="text-xl font-black text-amber-400 mt-0.5" id="stat-mag">M 4.8</p>
+                    <span class="text-[10px] text-slate-400" id="stat-last-loc">Рашт (РРП) • глубина 14 км</span>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 text-base">
+                    <i class="fa-solid fa-wave-square"></i>
+                </div>
+            </div>
+
+            <div class="bg-cardbg rounded-xl p-3.5 border border-cardborder flex items-center justify-between shadow-sm">
+                <div>
+                    <p class="text-[11px] font-semibold text-slate-400 uppercase" id="stat-3-label">Пожарная опасность</p>
+                    <p class="text-xl font-black text-orange-400 mt-0.5" id="stat-fire">Класс V</p>
+                    <span class="text-[10px] text-slate-400" id="stat-fire-sub">Бохтар / Шахритуз (Хатлон)</span>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/25 flex items-center justify-center text-orange-400 text-base">
+                    <i class="fa-solid fa-fire-flame-curved"></i>
+                </div>
+            </div>
+
+            <div class="bg-cardbg rounded-xl p-3.5 border border-cardborder flex items-center justify-between shadow-sm">
+                <div>
+                    <p class="text-[11px] font-semibold text-slate-400 uppercase" id="stat-4-label">Уровень рек / Паводки</p>
+                    <p class="text-xl font-black text-sky-400 mt-0.5" id="stat-flood">+2.4 м</p>
+                    <span class="text-[10px] text-slate-400" id="stat-flood-sub">р. Пяндж (Хорог) / р. Вахш</span>
+                </div>
+                <div class="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400 text-base">
+                    <i class="fa-solid fa-water"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN WORKSPACE: REFERENCE-ACCURATE TAJIKISTAN RADAR SVG MAP + LIVE FEED -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- TAJIKISTAN TACTICAL RADAR SVG MAP (2 COLUMNS) -->
+            <div class="lg:col-span-2 bg-cardbg rounded-xl border border-cardborder overflow-hidden flex flex-col shadow-xl">
+                
+                <!-- Map Controls & Multi-Level Filters Header -->
+                <div class="px-4 py-3 bg-slate-900/95 border-b border-cardborder space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center space-x-2">
+                            <i class="fa-solid fa-map-location-dot text-red-500 text-base"></i>
+                            <h3 class="font-extrabold text-xs sm:text-sm uppercase text-slate-100" id="map-title">Оперативная карта ЧС Таджикистана</h3>
+                            <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-amber-400 font-bold" id="map-visible-counter">29 / 29</span>
+                        </div>
+
+                        <!-- Status Filter Buttons -->
+                        <div class="flex flex-wrap items-center bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px] gap-1">
+                            <button onclick="filterStaticMap('all')" id="map-filter-all" class="px-2.5 py-1 rounded bg-slate-800 text-white font-bold transition">Все точки (29)</button>
+                            <button onclick="filterStaticMap('high')" id="map-filter-high" class="px-2.5 py-1 rounded text-red-400 hover:text-red-300 font-semibold transition flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                                <span id="lbl-filter-high">Есть угрозы</span>
+                            </button>
+                            <button onclick="filterStaticMap('moderate')" id="map-filter-moderate" class="px-2.5 py-1 rounded text-amber-400 hover:text-amber-300 font-semibold transition flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                                <span id="lbl-filter-mod">Предполагаемые</span>
+                            </button>
+                            <button onclick="filterStaticMap('quiet')" id="map-filter-quiet" class="px-2.5 py-1 rounded text-emerald-400 hover:text-emerald-300 font-semibold transition flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                <span id="lbl-filter-quiet">Спокойно</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Region & Hazard Type Filter Bar -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                        <!-- Regions Filter -->
+                        <div class="flex flex-wrap items-center gap-1">
+                            <span class="text-slate-400 font-semibold mr-1" id="lbl-dist-filter">Регион:</span>
+                            <button onclick="filterMapRegion('all')" id="reg-filter-all" class="px-2 py-1 rounded-md bg-indigo-600 text-white font-bold transition">Весь РТ</button>
+                            <button onclick="filterMapRegion('sughd')" id="reg-filter-sughd" class="px-2 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition">Согд</button>
+                            <button onclick="filterMapRegion('rrp')" id="reg-filter-rrp" class="px-2 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition">РРП и Душанбе</button>
+                            <button onclick="filterMapRegion('khatlon')" id="reg-filter-khatlon" class="px-2 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition">Хатлон</button>
+                            <button onclick="filterMapRegion('gbao')" id="reg-filter-gbao" class="px-2 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition">ГБАО</button>
+                        </div>
+
+                        <!-- Hazard Type Filter -->
+                        <div class="flex flex-wrap items-center gap-1">
+                            <button onclick="filterMapHazard('all')" id="haz-filter-all" class="px-2.5 py-1 rounded-md bg-blue-600 text-white font-bold transition">Все типы</button>
+                            <button onclick="filterMapHazard('quake')" id="haz-filter-quake" class="px-2.5 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition flex items-center gap-1">
+                                <i class="fa-solid fa-house-crack text-amber-400"></i><span class="hidden sm:inline" id="lbl-haz-quake">Землетрясения</span>
+                            </button>
+                            <button onclick="filterMapHazard('fire')" id="haz-filter-fire" class="px-2.5 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition flex items-center gap-1">
+                                <i class="fa-solid fa-fire text-orange-400"></i><span class="hidden sm:inline" id="lbl-haz-fire">Пожары</span>
+                            </button>
+                            <button onclick="filterMapHazard('flood')" id="haz-filter-flood" class="px-2.5 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition flex items-center gap-1">
+                                <i class="fa-solid fa-water text-sky-400"></i><span class="hidden sm:inline" id="lbl-haz-flood">Потопы / Сели</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 100% STATIC REFERENCE-ACCURATE SVG MAP OF TAJIKISTAN (viewBox="0 0 1000 720") -->
+                <div class="relative w-full h-[460px] sm:h-[530px] bg-[#040812] select-none overflow-hidden flex items-center justify-center p-2">
+                    
+                    <svg id="tajikistan-svg-map" viewBox="0 0 1000 720" class="w-full h-full max-h-full">
+                        <defs>
+                            <!-- Tactical Radar Grid -->
+                            <pattern id="tj-radar-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+                                <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-width="0.65" stroke-opacity="0.4"/>
+                            </pattern>
+
+                            <!-- Crimson Outer Border Neon Glow (inspired by reference red border) -->
+                            <filter id="crimson-border-glow" x="-15%" y="-15%" width="130%" height="130%">
+                                <feGaussianBlur stdDeviation="5" result="blur1"/>
+                                <feGaussianBlur stdDeviation="11" result="blur2"/>
+                                <feMerge>
+                                    <feMergeNode in="blur2"/>
+                                    <feMergeNode in="blur1"/>
+                                    <feMergeNode in="SourceGraphic"/>
+                                </feMerge>
+                            </filter>
+
+                            <!-- Regional Topographic Dark Radar Fills -->
+                            <radialGradient id="sughd-radar-grad" cx="45%" cy="45%" r="65%">
+                                <stop offset="0%" stop-color="#1e293b" stop-opacity="0.92"/>
+                                <stop offset="100%" stop-color="#0a1120" stop-opacity="0.98"/>
+                            </radialGradient>
+                            <radialGradient id="rrp-radar-grad" cx="40%" cy="50%" r="65%">
+                                <stop offset="0%" stop-color="#172554" stop-opacity="0.88"/>
+                                <stop offset="100%" stop-color="#090f1d" stop-opacity="0.98"/>
+                            </radialGradient>
+                            <radialGradient id="khatlon-radar-grad" cx="50%" cy="50%" r="65%">
+                                <stop offset="0%" stop-color="#1e293b" stop-opacity="0.9"/>
+                                <stop offset="100%" stop-color="#080e1a" stop-opacity="0.98"/>
+                            </radialGradient>
+                            <radialGradient id="gbao-radar-grad" cx="55%" cy="50%" r="65%">
+                                <stop offset="0%" stop-color="#1e3a5f" stop-opacity="0.72"/>
+                                <stop offset="100%" stop-color="#070c17" stop-opacity="0.98"/>
+                            </radialGradient>
+
+                            <!-- Pamir Glaciers & High Peaks Topographic Shimmer -->
+                            <radialGradient id="pamir-glacier-grad" cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.32"/>
+                                <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.14"/>
+                                <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+                            </radialGradient>
+
+                            <!-- Threat Radius Radial Glow -->
+                            <radialGradient id="threat-zone-grad" cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stop-color="#ef4444" stop-opacity="0.44" id="zone-grad-stop-1"/>
+                                <stop offset="70%" stop-color="#ef4444" stop-opacity="0.18" id="zone-grad-stop-2"/>
+                                <stop offset="100%" stop-color="#ef4444" stop-opacity="0.04" id="zone-grad-stop-3"/>
+                            </radialGradient>
+
+                            <!-- Clip path matching exact outer border of Tajikistan -->
+                            <clipPath id="tajikistan-outer-clip">
+                                <path d="M 392,22 L 408,28 L 418,45 L 434,54 L 444,68 L 424,84 L 412,102 L 416,122 L 436,138 L 464,142 L 468,154 L 446,162 L 424,158 L 416,174 L 428,188 L 434,208 L 420,218 L 406,204 L 404,182 L 392,162 L 368,148 L 336,142 L 304,148 L 284,154 L 266,146 L 234,146 L 214,154 L 182,154 L 166,146 L 176,136 L 204,132 L 214,120 L 204,104 L 222,94 L 244,96 L 254,82 L 252,62 L 266,46 L 288,42 L 312,48 L 334,46 L 356,38 L 378,26 Z
+                                         M 224,150 L 244,174 L 242,202 L 236,226 L 254,238 L 296,238 L 334,244 L 368,238 L 398,234 L 422,238 L 434,254 L 456,262 L 486,256 L 512,244 L 538,246 L 558,264 L 584,264 L 614,258 L 634,274 L 664,284 L 698,286 L 732,276 L 764,262 L 792,258 L 804,272 L 796,294 L 814,322 L 836,348 L 856,372 L 882,374 L 916,374 L 948,386 L 964,412 L 952,442 L 926,462 L 908,488 L 892,516 L 866,536 L 844,562 L 818,576 L 784,582 L 748,582 L 714,582 L 682,588 L 656,608 L 634,638 L 614,668 L 588,688 L 562,698 L 542,686 L 532,658 L 524,624 L 518,592 L 526,562 L 542,534 L 536,506 L 516,492 L 488,494 L 464,484 L 446,466 L 424,474 L 404,496 L 386,522 L 362,542 L 332,554 L 302,558 L 274,568 L 244,586 L 214,598 L 184,606 L 154,616 L 126,634 L 96,646 L 68,642 L 54,624 L 42,606 L 58,586 L 76,564 L 78,536 L 82,506 L 94,478 L 106,452 L 102,424 L 114,398 L 122,372 L 106,352 L 96,332 L 104,312 L 84,302 L 48,302 L 24,294 L 14,276 L 26,262 L 36,246 L 32,232 L 52,222 L 84,228 L 118,236 L 146,232 L 166,214 L 178,192 L 198,184 L 212,164 Z"/>
+                            </clipPath>
+                        </defs>
+
+                        <!-- Background Tactical Grid -->
+                        <rect width="1000" height="720" fill="url(#tj-radar-grid)"/>
+
+                        <!-- Compass Rose & Scale Bar (Top Right) -->
+                        <g transform="translate(935, 58)" opacity="0.7" class="pointer-events-none">
+                            <circle cx="0" cy="0" r="22" fill="#090f1d" stroke="#334155" stroke-width="1.2"/>
+                            <polygon points="0,-18 4,0 0,-3.5 -4,0" fill="#ef4444"/>
+                            <polygon points="0,18 4,0 0,3.5 -4,0" fill="#64748b"/>
+                            <text x="0" y="-26" font-family="Inter, sans-serif" font-size="9.5" font-weight="900" fill="#94a3b8" text-anchor="middle">С / N</text>
+                        </g>
+
+                        <!-- EXACT REFERENCE SILHOUETTE OF TAJIKISTAN: 4 REGIONS -->
+                        <g id="tajikistan-regions-polygons">
+                            <!-- 1. SUGHD REGION (North Fergana neck + West Zeravshan corridor) -->
+                            <path id="poly-sughd" d="M 392,22 L 408,28 L 418,45 L 434,54 L 444,68 L 424,84 L 412,102 L 416,122 L 436,138 L 464,142 L 468,154 L 446,162 L 424,158 L 416,174 L 428,188 L 434,208 L 420,218 L 406,204 L 404,182 L 392,162 L 368,148 L 336,142 L 304,148 L 284,154 L 266,146 L 234,146 L 214,154 L 182,154 L 166,146 L 176,136 L 204,132 L 214,120 L 204,104 L 222,94 L 244,96 L 254,82 L 252,62 L 266,46 L 288,42 L 312,48 L 334,46 L 356,38 L 378,26 L 392,22 Z
+                                     M 224,150 L 244,174 L 242,202 L 236,226 L 254,238 L 296,238 L 334,244 L 368,238 L 398,234 L 422,238 L 434,254 L 426,278 L 394,284 L 356,282 L 316,288 L 274,284 L 232,292 L 188,298 L 146,306 L 104,312 L 84,302 L 48,302 L 24,294 L 14,276 L 26,262 L 36,246 L 32,232 L 52,222 L 84,228 L 118,236 L 146,232 L 166,214 L 178,192 L 198,184 L 212,164 Z"
+                                  fill="url(#sughd-radar-grad)" stroke="#38bdf8" stroke-width="1.3" stroke-opacity="0.55"/>
+
+                            <!-- 2. RRP / DUSHANBE (Districts of Republican Subordination - Central & Rasht Valley) -->
+                            <path id="poly-rrp" d="M 104,312 L 146,306 L 188,298 L 232,292 L 274,284 L 316,288 L 356,282 L 394,284 L 426,278 L 434,254 L 456,262 L 486,256 L 512,244 L 538,246 L 558,264 L 584,264 L 614,258 L 622,282 L 604,308 L 578,326 L 546,338 L 512,354 L 478,368 L 444,376 L 406,368 L 368,364 L 332,374 L 298,386 L 264,394 L 228,392 L 194,398 L 158,394 L 122,372 L 106,352 L 96,332 Z"
+                                  fill="url(#rrp-radar-grad)" stroke="#60a5fa" stroke-width="1.3" stroke-opacity="0.6"/>
+
+                            <!-- 3. KHATLON REGION (South-West & Southern Vakhsh/Panj Valleys) -->
+                            <path id="poly-khatlon" d="M 122,372 L 158,394 L 194,398 L 228,392 L 264,394 L 298,386 L 332,374 L 368,364 L 406,368 L 444,376 L 456,404 L 448,436 L 446,466 L 424,474 L 404,496 L 386,522 L 362,542 L 332,554 L 302,558 L 274,568 L 244,586 L 214,598 L 184,606 L 154,616 L 126,634 L 96,646 L 68,642 L 54,624 L 42,606 L 58,586 L 76,564 L 78,536 L 82,506 L 94,478 L 106,452 L 102,424 L 114,398 Z"
+                                  fill="url(#khatlon-radar-grad)" stroke="#f59e0b" stroke-width="1.3" stroke-opacity="0.55"/>
+
+                            <!-- 4. GBAO (Gorno-Badakhshan Autonomous Region - Eastern Pamir & Wakhan Corridor) -->
+                            <path id="poly-gbao" d="M 444,376 L 478,368 L 512,354 L 546,338 L 578,326 L 604,308 L 622,282 L 614,258 L 634,274 L 664,284 L 698,286 L 732,276 L 764,262 L 792,258 L 804,272 L 796,294 L 814,322 L 836,348 L 856,372 L 882,374 L 916,374 L 948,386 L 964,412 L 952,442 L 926,462 L 908,488 L 892,516 L 866,536 L 844,562 L 818,576 L 784,582 L 748,582 L 714,582 L 682,588 L 656,608 L 634,638 L 614,668 L 588,688 L 562,698 L 542,686 L 532,658 L 524,624 L 518,592 L 526,562 L 542,534 L 536,506 L 516,492 L 488,494 L 464,484 L 446,466 L 448,436 L 456,404 Z"
+                                  fill="url(#gbao-radar-grad)" stroke="#38bdf8" stroke-width="1.3" stroke-opacity="0.55"/>
+                        </g>
+
+                        <!-- TOPOGRAPHIC RELIEF, PAMIR GLACIERS, RESERVOIRS & RIVERS FROM REFERENCE -->
+                        <g id="tajikistan-topography" clip-path="url(#tajikistan-outer-clip)" class="pointer-events-none">
+                            <!-- Pamir High Mountain & Glacier Massif (Fedchenko / Ismoil Somoni Peak - icy radar contours) -->
+                            <ellipse cx="645" cy="395" rx="95" ry="110" fill="url(#pamir-glacier-grad)"/>
+                            <path d="M 605,335 Q 638,318 668,342 Q 692,375 676,422 Q 652,462 618,448 Q 588,425 595,375 Z" 
+                                  fill="#bae6fd" fill-opacity="0.14" stroke="#7dd3fc" stroke-width="0.9" stroke-dasharray="4,3" stroke-opacity="0.55"/>
+                            <path d="M 622,355 Q 645,342 662,362 Q 674,392 658,418 Q 635,432 618,412 Z" 
+                                  fill="#e0f2fe" fill-opacity="0.18" stroke="#bae6fd" stroke-width="0.8" stroke-opacity="0.65"/>
+
+                            <!-- Mountain Ridge Contour Lines (Turkestan, Zeravshan, Hisar, Darvaz, Rushan, Wakhan Ranges) -->
+                            <g fill="none" stroke="#64748b" stroke-width="1" stroke-opacity="0.32" stroke-dasharray="6,4">
+                                <!-- Zeravshan & Turkestan Ridges -->
+                                <path d="M 75,262 Q 195,256 325,254 Q 425,258 515,264"/>
+                                <!-- Hisar & Karategin Ridges -->
+                                <path d="M 135,326 Q 275,314 415,304 Q 525,288 605,274"/>
+                                <!-- Rushan & Yazgulem Ridges -->
+                                <path d="M 535,452 Q 645,442 765,455 Q 865,468 925,448"/>
+                                <!-- South Alichur & Wakhan Ridges -->
+                                <path d="M 555,615 Q 655,565 765,555 Q 845,548 895,515"/>
+                            </g>
+
+                            <!-- Kayrakkum Reservoir ("Tajik Sea" in North Sughd, prominent blue shape on reference) -->
+                            <path d="M 294,116 Q 328,104 366,102 Q 388,104 394,114 Q 382,126 346,126 Q 308,128 294,116 Z" 
+                                  fill="#0284c7" fill-opacity="0.75" stroke="#38bdf8" stroke-width="1.3"/>
+                            <!-- Syr Darya River flowing through Kayrakkum -->
+                            <path d="M 432,74 Q 406,96 388,112 M 296,118 Q 255,126 216,134" 
+                                  fill="none" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.7"/>
+
+                            <!-- Lake Karakul (North-East Pamir blue lake on reference) -->
+                            <path d="M 762,316 Q 778,308 788,322 Q 792,342 776,348 Q 758,344 762,316 Z" 
+                                  fill="#0284c7" fill-opacity="0.78" stroke="#38bdf8" stroke-width="1.2"/>
+
+                            <!-- Lake Sarez & Yashilkul (Central Pamir) -->
+                            <path d="M 656,466 Q 682,462 702,468 Q 684,475 656,472 Z" 
+                                  fill="#0284c7" fill-opacity="0.75" stroke="#38bdf8" stroke-width="1"/>
+
+                            <!-- Nurek Reservoir (Prominent blue slash in Central RRP/Khatlon border) -->
+                            <path d="M 268,396 Q 292,378 318,366 Q 326,372 302,392 Q 282,406 268,396 Z" 
+                                  fill="#0284c7" fill-opacity="0.82" stroke="#38bdf8" stroke-width="1.3"/>
+
+                            <!-- Major Rivers (Zeravshan, Vakhsh/Surkhob, Panj/Amu Darya) -->
+                            <g fill="none" stroke="#0ea5e9" stroke-width="2.1" stroke-opacity="0.62" stroke-linecap="round">
+                                <!-- Zeravshan River (West) -->
+                                <path d="M 382,258 Q 285,268 185,274 Q 105,278 36,276"/>
+                                <!-- Surkhob / Vakhsh River -->
+                                <path d="M 595,274 Q 495,305 395,336 Q 325,365 272,402 Q 218,465 182,545 Q 155,595 135,624"/>
+                                <!-- Panj River (Southern & Western GBAO Border) -->
+                                <path d="M 785,578 Q 695,576 625,638 Q 575,688 548,684 Q 528,635 538,545 Q 522,496 462,482 Q 414,478 375,528 Q 295,556 195,596 Q 125,628 75,638"/>
+                            </g>
+
+                            <!-- Tectonic Fault Lines (Hisar-Kokshaal & Darvaz-Karakul Faults) -->
+                            <g fill="none" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="5,5" stroke-opacity="0.45">
+                                <path d="M 125,348 Q 315,326 485,294 Q 625,268 785,278"/>
+                                <path d="M 435,455 Q 525,405 615,355 Q 695,315 765,295"/>
+                            </g>
+                        </g>
+
+                        <!-- GLOWING CRIMSON OUTER NATIONAL BORDER (Reference Red Outline Adapted to Dark Radar) -->
+                        <path id="tajikistan-crimson-border"
+                              d="M 392,22 L 408,28 L 418,45 L 434,54 L 444,68 L 424,84 L 412,102 L 416,122 L 436,138 L 464,142 L 468,154 L 446,162 L 424,158 L 416,174 L 428,188 L 434,208 L 420,218 L 406,204 L 404,182 L 392,162 L 368,148 L 336,142 L 304,148 L 284,154 L 266,146 L 234,146 L 214,154 L 182,154 L 166,146 L 176,136 L 204,132 L 214,120 L 204,104 L 222,94 L 244,96 L 254,82 L 252,62 L 266,46 L 288,42 L 312,48 L 334,46 L 356,38 L 378,26 Z
+                                 M 224,150 L 244,174 L 242,202 L 236,226 L 254,238 L 296,238 L 334,244 L 368,238 L 398,234 L 422,238 L 434,254 L 456,262 L 486,256 L 512,244 L 538,246 L 558,264 L 584,264 L 614,258 L 634,274 L 664,284 L 698,286 L 732,276 L 764,262 L 792,258 L 804,272 L 796,294 L 814,322 L 836,348 L 856,372 L 882,374 L 916,374 L 948,386 L 964,412 L 952,442 L 926,462 L 908,488 L 892,516 L 866,536 L 844,562 L 818,576 L 784,582 L 748,582 L 714,582 L 682,588 L 656,608 L 634,638 L 614,668 L 588,688 L 562,698 L 542,686 L 532,658 L 524,624 L 518,592 L 526,562 L 542,534 L 536,506 L 516,492 L 488,494 L 464,484 L 446,466 L 424,474 L 404,496 L 386,522 L 362,542 L 332,554 L 302,558 L 274,568 L 244,586 L 214,598 L 184,606 L 154,616 L 126,634 L 96,646 L 68,642 L 54,624 L 42,606 L 58,586 L 76,564 L 78,536 L 82,506 L 94,478 L 106,452 L 102,424 L 114,398 L 122,372 L 106,352 L 96,332 L 104,312 L 84,302 L 48,302 L 24,294 L 14,276 L 26,262 L 36,246 L 32,232 L 52,222 L 84,228 L 118,236 L 146,232 L 166,214 L 178,192 L 198,184 L 212,164 Z"
+                              fill="none" stroke="#ef4444" stroke-width="2.6" stroke-linejoin="round" filter="url(#crimson-border-glow)" class="pointer-events-none"/>
+
+                        <!-- INTERNAL REGIONAL BOUNDARY LINES -->
+                        <g fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="5,4" stroke-opacity="0.55" class="pointer-events-none">
+                            <!-- Sughd / RRP Boundary -->
+                            <path d="M 104,312 L 146,306 L 188,298 L 232,292 L 274,284 L 316,288 L 356,282 L 394,284 L 426,278 L 434,254"/>
+                            <!-- RRP / Khatlon Boundary -->
+                            <path d="M 122,372 L 158,394 L 194,398 L 228,392 L 264,394 L 298,386 L 332,374 L 368,364 L 406,368 L 444,376"/>
+                            <!-- GBAO Western Boundary -->
+                            <path d="M 446,466 L 448,436 L 456,404 L 444,376 L 478,368 L 512,354 L 546,338 L 578,326 L 604,308 L 622,282 L 614,258"/>
+                        </g>
+
+                        <!-- TACTICAL REGION LABELS (Matching Reference Placement) -->
+                        <g font-family="Inter, sans-serif" font-weight="900" font-size="13" letter-spacing="2.5" text-anchor="middle" class="pointer-events-none select-none">
+                            <text x="235" y="212" fill="#94a3b8" opacity="0.55" id="map-lbl-sughd">СОГД</text>
+                            <text x="348" y="314" fill="#93c5fd" opacity="0.6" id="map-lbl-rrp">РРП</text>
+                            <text x="218" y="492" fill="#fcd34d" opacity="0.55" id="map-lbl-khatlon">ХАТЛОН</text>
+                            <text x="735" y="438" fill="#7dd3fc" opacity="0.6" id="map-lbl-gbao">ГБАО</text>
+                        </g>
+
+                        <!-- PREDICTED THREAT RADIUS & SHOCKWAVE OVERLAY (Active during Test Alert) -->
+                        <g id="static-alert-waves" class="hidden pointer-events-none">
+                            <circle id="threat-radius-circle" cx="445" cy="306" r="175" fill="url(#threat-zone-grad)" stroke="#ef4444" stroke-width="2.5" stroke-dasharray="10,6" class="animate-radius-border"/>
+                            
+                            <line id="threat-radius-line" x1="445" y1="306" x2="620" y2="306" stroke="#fde047" stroke-width="1.8" stroke-dasharray="4,3"/>
+                            <rect id="threat-radius-tag-bg" x="485" y="283" width="96" height="19" rx="5" fill="#090d16" fill-opacity="0.92" stroke="#fde047" stroke-width="1"/>
+                            <text id="threat-radius-label" x="533" y="296" font-family="Inter, monospace" font-size="10.5" font-weight="900" fill="#fde047" text-anchor="middle">R = 120 км</text>
+
+                            <path id="threat-direction-arrow" d="M 445,306 L 345,335" stroke="#fde047" stroke-width="2.5" stroke-linecap="round"/>
+
+                            <circle id="wave-c1" cx="445" cy="306" r="175" fill="none" stroke="#ef4444" stroke-width="2.5" class="animate-shockwave-1"/>
+                            <circle id="wave-c2" cx="445" cy="306" r="175" fill="none" stroke="#f59e0b" stroke-width="2" class="animate-shockwave-2"/>
+                            <circle id="wave-c3" cx="445" cy="306" r="175" fill="none" stroke="#ef4444" stroke-width="1.5" class="animate-shockwave-3"/>
+                        </g>
+
+                        <!-- 29 DISTRICT MONITORING POINTS LAYER -->
+                        <g id="static-district-dots">
+                            <!-- Rendered dynamically via JS -->
+                        </g>
+                    </svg>
+
+                    <!-- Map Legend Overlay (Bottom Left) -->
+                    <div class="absolute bottom-3 left-3 z-20 bg-slate-900/95 backdrop-blur border border-slate-800 p-2.5 rounded-xl text-[11px] space-y-1.5 shadow-2xl">
+                        <div class="font-bold text-slate-200 border-b border-slate-800 pb-1 flex justify-between items-center gap-3">
+                            <span id="legend-title">Станции мониторинга РТ</span>
+                            <span class="text-[9px] text-amber-400 font-mono">29 ТОЧЕК</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-red-500 border border-white inline-block shadow-sm shadow-red-500"></span>
+                            <span id="leg-1" class="text-slate-300">Активная угроза / ЧС</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-amber-500 border border-white inline-block shadow-sm shadow-amber-500"></span>
+                            <span id="leg-2" class="text-slate-300">Предполагаемый риск</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="w-3 h-3 rounded-full bg-emerald-500 border border-white inline-block shadow-sm shadow-emerald-500"></span>
+                            <span id="leg-3" class="text-slate-300">Спокойно (Штатный режим)</span>
+                        </div>
+                        <div class="flex items-center gap-2 pt-0.5 border-t border-slate-800/80">
+                            <span class="w-3 h-3 rotate-45 bg-sky-400 border border-white inline-block"></span>
+                            <span id="leg-4" class="text-sky-300 font-semibold">г. Душанбе (Столичный узел)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SELECTED DISTRICT DETAILED INSPECTOR CARD (Bottom of Map Panel) -->
+                <div id="district-detail-panel" class="bg-slate-900/95 border-t border-cardborder p-4 transition-all">
+                    <!-- Rendered dynamically when clicking any district point -->
+                </div>
+            </div>
+
+            <!-- LIVE EMERGENCY FEED (1 COLUMN) -->
+            <div class="bg-cardbg rounded-xl border border-cardborder flex flex-col h-[670px] sm:h-[740px] shadow-xl">
+                <div class="p-4 bg-slate-900/95 border-b border-cardborder flex justify-between items-center">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span>
+                        <h3 class="font-extrabold text-xs sm:text-sm uppercase text-slate-100" id="feed-title">Оперативная лента ЧС</h3>
+                    </div>
+                    <span class="text-[11px] font-mono bg-slate-800 text-slate-300 px-2 py-0.5 rounded border border-slate-700" id="feed-count">8 событий</span>
+                </div>
+
+                <!-- Event Category Filters -->
+                <div class="grid grid-cols-5 bg-slate-950 p-1 border-b border-cardborder text-[11px] font-semibold">
+                    <button onclick="filterEvents('all')" class="py-1.5 text-center text-amber-400 border-b-2 border-amber-400 font-bold" id="tab-all">Все</button>
+                    <button onclick="filterEvents('quake')" class="py-1.5 text-center text-slate-400 hover:text-slate-200" id="tab-quake">Толчки</button>
+                    <button onclick="filterEvents('fire')" class="py-1.5 text-center text-slate-400 hover:text-slate-200" id="tab-fire">Пожары</button>
+                    <button onclick="filterEvents('flood')" class="py-1.5 text-center text-slate-400 hover:text-slate-200" id="tab-flood">Потопы</button>
+                    <button onclick="filterEvents('mud_ava')" class="py-1.5 text-center text-slate-400 hover:text-slate-200" id="tab-mud">Сели</button>
+                </div>
+
+                <!-- Event Cards List -->
+                <div class="p-3 overflow-y-auto flex-grow space-y-2.5" id="events-list">
+                    <!-- Events rendered via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- CITIZEN EMERGENCY QUICK ACTIONS -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <button onclick="openModal('report-modal')" class="p-5 bg-gradient-to-r from-red-950 to-red-900 hover:from-red-900 hover:to-red-800 rounded-xl border border-red-500/40 text-left transition shadow-lg group flex justify-between items-center">
+                <div>
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-bullhorn text-yellow-400 text-xl"></i>
+                        <h4 class="font-extrabold text-base text-white uppercase group-hover:text-yellow-300 transition" id="action-report-title">Сообщить о ЧС</h4>
+                    </div>
+                    <p class="text-xs text-red-200 mt-1" id="action-report-sub">Передать срочное сообщение диспетчеру системы с координатами</p>
+                </div>
+                <div class="w-9 h-9 rounded-full bg-white/10 group-hover:bg-yellow-400 group-hover:text-black flex items-center justify-center transition shrink-0">
+                    <i class="fa-solid fa-arrow-right"></i>
+                </div>
+            </button>
+
+            <button onclick="openModal('safe-modal')" class="p-5 bg-gradient-to-r from-emerald-950 to-emerald-900 hover:from-emerald-900 hover:to-emerald-800 rounded-xl border border-emerald-500/40 text-left transition shadow-lg group flex justify-between items-center">
+                <div>
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-circle-check text-emerald-300 text-xl"></i>
+                        <h4 class="font-extrabold text-base text-white uppercase group-hover:text-emerald-200 transition" id="action-safe-title">Я в безопасности (Отметка)</h4>
+                    </div>
+                    <p class="text-xs text-emerald-200 mt-1" id="action-safe-sub">Зарегистрировать статус безопасности для близких и спасательных служб</p>
+                </div>
+                <div class="w-9 h-9 rounded-full bg-white/10 group-hover:bg-emerald-300 group-hover:text-black flex items-center justify-center transition shrink-0">
+                    <i class="fa-solid fa-arrow-right"></i>
+                </div>
+            </button>
+        </div>
+
+        <!-- OFFICIAL SAFETY INSTRUCTIONS ("ЧТО ДЕЛАТЬ" - 5 TABS) -->
+        <div class="bg-cardbg rounded-xl border border-cardborder p-5 shadow-xl">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+                <div>
+                    <h3 class="font-extrabold text-lg text-white uppercase" id="checklist-title">Инструкции «Что делать» при ЧС</h3>
+                    <p class="text-xs text-slate-400" id="checklist-sub">Памятки по действиям населения при ЧС</p>
+                </div>
+                
+                <div class="flex flex-wrap gap-1.5">
+                    <button onclick="setGuideCategory('quake')" id="guide-tab-quake" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition">
+                        <i class="fa-solid fa-house-crack mr-1"></i><span id="g-tab-txt-quake">Землетрясение</span>
+                    </button>
+                    <button onclick="setGuideCategory('fire')" id="guide-tab-fire" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+                        <i class="fa-solid fa-fire mr-1"></i><span id="g-tab-txt-fire">Пожар</span>
+                    </button>
+                    <button onclick="setGuideCategory('flood')" id="guide-tab-flood" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+                        <i class="fa-solid fa-water mr-1"></i><span id="g-tab-txt-flood">Потоп</span>
+                    </button>
+                    <button onclick="setGuideCategory('mud')" id="guide-tab-mud" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+                        <i class="fa-solid fa-hill-rockslide mr-1"></i><span id="g-tab-txt-mud">Сель</span>
+                    </button>
+                    <button onclick="setGuideCategory('avalanche')" id="guide-tab-avalanche" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition">
+                        <i class="fa-solid fa-mountain mr-1"></i><span id="g-tab-txt-ava">Лавина</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="guide-content">
+                <!-- Guide cards rendered dynamically via JS -->
+            </div>
+        </div>
+
+        <!-- TEMPORARY ACCOMMODATION POINTS (ПВР) WITH SEARCH & REGION FILTER -->
+        <div class="bg-cardbg rounded-xl border border-cardborder p-5 shadow-xl">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4 border-b border-cardborder pb-3">
+                <div>
+                    <h3 class="font-extrabold text-lg text-white uppercase" id="shelter-title">Пункты временного размещения (ПВР)</h3>
+                    <p class="text-xs text-slate-400" id="shelter-sub">Безопасные зоны эвакуации, стадионы, парки и школы по регионам Республики Таджикистан</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="relative">
+                        <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs absolute left-3 top-2.5"></i>
+                        <input type="text" id="shelter-search" oninput="filterShelters()" placeholder="Поиск ПВР или города..." class="bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 pl-8 pr-3 py-2 focus:ring-2 focus:ring-amber-400 outline-none w-48 sm:w-56">
+                    </div>
+
+                    <select id="region-select" onchange="filterShelters()" class="bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-200 px-3 py-2 focus:ring-2 focus:ring-amber-400 outline-none">
+                        <option value="all" id="opt-reg-all">Все регионы РТ</option>
+                        <option value="dushanbe" id="opt-reg-dush">г. Душанбе</option>
+                        <option value="rrp" id="opt-reg-rrp">РРП (Рашт, Вахдат, Нурек)</option>
+                        <option value="sughd" id="opt-reg-sughd">Согдийская область</option>
+                        <option value="khatlon" id="opt-reg-khatlon">Хатлонская область</option>
+                        <option value="gbao" id="opt-reg-gbao">ГБАО (Памир)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="shelter-cards">
+                <!-- Shelters rendered via JS -->
+            </div>
+        </div>
+
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="bg-slate-950 border-t border-cardborder mt-8 py-6 text-xs text-slate-400">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="w-9 h-9 rounded-lg bg-red-600 flex items-center justify-center text-white font-black text-xs shadow-md shrink-0">ОГОҲ</div>
+                <div>
+                    <p class="font-bold text-slate-200" id="foot-title">Огоҳ — студенческий IT-проект (прототип)</p>
+                    <p class="text-[11px] text-slate-500">Не является официальным сервисом КЧС РТ. Данные демонстрационные.</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-6 text-slate-400">
+                <span><span id="foot-hotline">Горячая линия:</span> <b class="text-white">112</b></span>
+            </div>
+        </div>
+    </footer>
+
+    <!-- MODAL 1: CITIZEN REGISTRATION & LOGIN (CASCADE REGION -> DISTRICT) -->
+    <div id="auth-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative">
+            <button onclick="closeModal('auth-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+
+            <div class="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-bold mt-2">
+                <button onclick="switchAuthTab('register')" id="auth-tab-reg" class="flex-1 py-2 text-center rounded-lg bg-blue-600 text-white transition">
+                    <span id="m-auth-tab-reg-text">Регистрация SMS/Push</span>
+                </button>
+                <button onclick="switchAuthTab('login')" id="auth-tab-login" class="flex-1 py-2 text-center rounded-lg text-slate-400 hover:text-white transition">
+                    <span id="m-auth-tab-login-text">Вход в Кабинет</span>
+                </button>
+            </div>
+
+            <!-- REGISTRATION FORM -->
+            <form id="form-register" onsubmit="handleRegisterSubmit(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-reg-name">ФИО гражданина *</label>
+                    <input type="text" id="reg-name" required placeholder="Фарход Рахимов" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-reg-phone">Номер телефона (+992) *</label>
+                    <input type="tel" id="reg-phone" required placeholder="+992 900 123 456" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500">
+                </div>
+
+                <!-- REGION SELECT -->
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-reg-region">Регион / Область РТ *</label>
+                    <select id="reg-region" onchange="updateDistrictsDropdown()" required class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500 font-medium">
+                        <option value="dushanbe">г. Душанбе (Пойтахт)</option>
+                        <option value="rrp">РРП (Ноҳияҳои тобеи ҷумҳурӣ)</option>
+                        <option value="sughd">Согдийская область (Вилояти Суғд)</option>
+                        <option value="khatlon">Хатлонская область (Вилояти Хатлон)</option>
+                        <option value="gbao">ГБАО (Вилояти Мухтори Кӯҳистони Бадахшон)</option>
+                    </select>
+                </div>
+
+                <!-- CASCADE DISTRICT SELECT -->
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-reg-district">Город / Район оповещения *</label>
+                    <select id="reg-district" required class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500 font-medium">
+                        <!-- Populated via JS -->
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-reg-types">Типы угроз для SMS/Push оповещений</label>
+                    <div class="grid grid-cols-2 gap-2 bg-slate-900/70 p-2.5 rounded-lg border border-slate-800 text-[11px]">
+                        <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
+                            <input type="checkbox" checked class="accent-blue-500 rounded"> <span id="cb-quake">Землетрясения</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
+                            <input type="checkbox" checked class="accent-blue-500 rounded"> <span id="cb-fire">Пожары</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
+                            <input type="checkbox" checked class="accent-blue-500 rounded"> <span id="cb-flood">Потопы / Сели</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 cursor-pointer text-slate-300">
+                            <input type="checkbox" checked class="accent-blue-500 rounded"> <span id="cb-mud">Лавины</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-reg-pass">Пароль *</label>
+                    <input type="password" required placeholder="••••••••" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500">
+                </div>
+
+                <button type="submit" class="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold rounded-lg shadow-lg transition mt-2">
+                    <span id="btn-submit-reg">Подписаться и Создать Кабинет</span>
+                </button>
+            </form>
+
+            <!-- LOGIN FORM -->
+            <form id="form-login" onsubmit="handleLoginSubmit(event)" class="space-y-3 text-xs hidden">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-login-phone">Номер телефона (+992) *</label>
+                    <input type="tel" id="login-phone" required placeholder="+992 900 123 456" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1" id="lbl-login-pass">Пароль *</label>
+                    <input type="password" required placeholder="••••••••" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-blue-500">
+                </div>
+
+                <button type="submit" class="w-full py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold rounded-lg shadow-lg transition mt-2">
+                    <span id="btn-submit-login">Войти в Личный Кабинет</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: REPORT INCIDENT -->
+    <div id="report-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-slate-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl relative">
+            <button onclick="closeModal('report-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="text-lg font-extrabold text-white uppercase flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full bg-red-500 animate-ping"></span>
+                <span>Экстренное сообщение о ЧС</span>
+            </h3>
+            <p class="text-xs text-slate-400">Сообщение получит диспетчер системы. При угрозе жизни сразу звоните 112.</p>
+            
+            <form onsubmit="handleReportSubmit(event)" class="space-y-3 text-xs">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1">Ваше имя и телефон *</label>
+                    <input type="text" required placeholder="Алишер Собиров, +992 900 000 000" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-red-500">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1">Тип чрезвычайной ситуации *</label>
+                    <select id="report-incident-type" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-red-500">
+                        <option value="quake">Землетрясение / Разрушения</option>
+                        <option value="fire">Пожар (лесной, степной, в здании)</option>
+                        <option value="flood">Потоп / Прорыв дамбы / Подъем реки</option>
+                        <option value="mud">Сель / Оползень / Сход лавины</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1">Город / Район / Координаты *</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="report-loc-input" required placeholder="г. Душанбе или Раштский район" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-red-500">
+                        <button type="button" onclick="autoGeolocate()" class="px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-200 shrink-0 font-bold">
+                            <i class="fa-solid fa-location-crosshairs text-amber-400 mr-1"></i>GPS
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1">Описание обстановки</label>
+                    <textarea rows="3" placeholder="Укажите масштаб, наличие пострадавших, перекрытие трассы..." class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-red-500"></textarea>
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('report-modal')" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold">Отмена</button>
+                    <button type="submit" class="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold shadow-lg">Отправить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 3: I AM SAFE -->
+    <div id="safe-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+        <div class="bg-cardbg border border-emerald-500/40 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl relative text-center">
+            <button onclick="closeModal('safe-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <div class="w-14 h-14 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto text-2xl">
+                <i class="fa-solid fa-shield-heart"></i>
+            </div>
+            <h3 class="text-xl font-extrabold text-white uppercase">Я в безопасности</h3>
+            <p class="text-xs text-slate-300">Зарегистрируйте отметку в базе системы для информирования родственников и спасателей.</p>
+            
+            <form onsubmit="handleSafeSubmit(event)" class="space-y-3 text-xs text-left">
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1">ФИО *</label>
+                    <input type="text" id="safe-name" required placeholder="Фарход Каримов" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-emerald-500">
+                </div>
+                <div>
+                    <label class="block text-slate-300 font-semibold mb-1">Текущее местонахождение / ПВР</label>
+                    <input type="text" id="safe-loc" placeholder="г. Душанбе, Парк им. Рудаки / ПВР №1" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-emerald-500">
+                </div>
+                <button type="submit" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-lg">
+                    Подтвердить статус «В безопасности»
+                </button>
+            </form>
+        </div>
+    </div>
+
+    {{ page_data|json_script:"page-data" }}
+
+    <!-- MAIN LOGIC ENGINE -->
+    <script>
+        // BILINGUAL DICTIONARY (RU & TJ)
+        const i18n = {
+            RU: {
+                headerTitle: "ОГОҲ • СИСТЕМА ОПОВЕЩЕНИЯ",
+                headerSub: "Студенческий прототип системы оповещения о ЧС • Душанбе",
+                clockCity: "Душанбе (UTC+5)",
+                statusActive: "Система в норме",
+                statusAlert: "РЕЖИМ ЧС / ТРЕВОГА",
+                simBtnText: "ТЕСТ ТРЕВОГИ",
+                simBtnActive: "Штатный режим",
+                alertTag: "ЭКСТРЕННАЯ ТРЕВОГА",
+                scenarioLabel: "Сценарий ведения угрозы:",
+                scenTxtQuake: "Землетрясение (Рашт • 120 км)",
+                scenTxtFire: "Пожар V кл. (Бохтар • 45 км)",
+                scenTxtFlood: "Потоп / Прорыв (Хорог • 35 км)",
+                muteOnText: "Выкл. звук (Mute)",
+                muteOffText: "Вкл. звук",
+                waveLabel: "До прихода волны",
+                btnAction: "Инструкции",
+                trackElapsed: "Время с фиксации:",
+                trackPop: "Население в зоне риска:",
+                trackDistricts: "Районы в радиусе ЧС:",
+                trackResponse: "Спасательные силы:",
+                stat1: "Станции мониторинга РТ",
+                stat1Sub: "4 региона • 100% онлайн",
+                stat2: "Сейсмика (24ч)",
+                statLastLoc: "Рашт (РРП) • глубина 14 км",
+                stat3: "Пожарная опасность",
+                statFireSub: "Бохтар / Шахритуз (Хатлон)",
+                stat4: "Уровень рек / Паводки",
+                statFloodSub: "р. Пяндж (Хорог) / р. Вахш",
+                mapTitle: "Оперативная карта ЧС Таджикистана",
+                lblFilterHigh: "Есть угрозы",
+                lblFilterMod: "Предполагаемые",
+                lblFilterQuiet: "Спокойно",
+                lblDistFilter: "Регион:",
+                regFilterAll: "Весь РТ",
+                lblHazQuake: "Землетрясения",
+                lblHazFire: "Пожары",
+                lblHazFlood: "Потопы / Сели",
+                mapLblSughd: "СОГД",
+                mapLblRrp: "РРП",
+                mapLblKhatlon: "ХАТЛОН",
+                mapLblGbao: "ГБАО",
+                legendTitle: "Станции мониторинга РТ",
+                leg1: "Активная угроза / ЧС",
+                leg2: "Предполагаемый риск",
+                leg3: "Спокойно (Штатный режим)",
+                leg4: "г. Душанбе (Столичный узел)",
+                feedTitle: "Оперативная лента ЧС",
+                tabAll: "Все",
+                tabQuake: "Толчки",
+                tabFire: "Пожары",
+                tabFlood: "Потопы",
+                tabMud: "Сели",
+                actionReportTitle: "Сообщить о ЧС",
+                actionReportSub: "Передать срочное сообщение диспетчеру системы с координатами",
+                actionSafeTitle: "Я в безопасности (Отметка)",
+                actionSafeSub: "Зарегистрировать статус безопасности для близких и спасательных служб",
+                checklistTitle: "Инструкции «Что делать» при ЧС",
+                checklistSub: "Памятки по действиям населения при ЧС",
+                gTabQuake: "Землетрясение",
+                gTabFire: "Пожар",
+                gTabFlood: "Потоп",
+                gTabMud: "Сель",
+                gTabAva: "Лавина",
+                shelterTitle: "Пункты временного размещения (ПВР)",
+                shelterSub: "Безопасные зоны эвакуации, стадионы, парки и школы по регионам Республики Таджикистан",
+                shelterSearchPlaceholder: "Поиск ПВР или города...",
+                optRegAll: "Все регионы РТ",
+                optRegDush: "г. Душанбе",
+                optRegRrp: "РРП (Рашт, Вахдат, Нурек)",
+                optRegSughd: "Согдийская область",
+                optRegKhatlon: "Хатлонская область",
+                optRegGbao: "ГБАО (Памир)",
+                authBtnLabel: "Регистрация / Войти",
+                mAuthTabReg: "Регистрация SMS/Push",
+                mAuthTabLogin: "Вход в Кабинет",
+                lblRegName: "ФИО гражданина *",
+                lblRegPhone: "Номер телефона (+992) *",
+                lblRegRegion: "Регион / Область РТ *",
+                lblRegDistrict: "Город / Район оповещения *",
+                lblRegTypes: "Типы угроз для SMS/Push оповещений",
+                lblRegPass: "Пароль *",
+                btnSubmitReg: "Подписаться и Создать Кабинет",
+                lblLoginPhone: "Номер телефона (+992) *",
+                lblLoginPass: "Пароль *",
+                btnSubmitLogin: "Войти в Личный Кабинет",
+                cbQuake: "Землетрясения",
+                cbFire: "Пожары",
+                cbFlood: "Потопы / Сели",
+                cbMud: "Лавины"
+            },
+            TJ: {
+                headerTitle: "ОГОҲ • СИСТЕМАИ ОГОҲӢ",
+                headerSub: "Прототипи донишҷӯёнаи системаи огоҳӣ аз ҲФ • Душанбе",
+                clockCity: "Душанбе (UTC+5)",
+                statusActive: "Система муътадил аст",
+                statusAlert: "ҲОЛАТИ ФАВҚУЛОДДА / ҲАРАС",
+                simBtnText: "ТЕСТИ ҲАРАС",
+                simBtnActive: "Ҳолати муқаррарӣ",
+                alertTag: "ОГОҲИИ ФАВРӢ",
+                scenarioLabel: "Намуди пешбурди хатар:",
+                scenTxtQuake: "Заминларза (Рашт • 120 км)",
+                scenTxtFire: "Сӯхтор Дар. V (Бохтар • 45 км)",
+                scenTxtFlood: "Обхезӣ / Рахна (Хоруғ • 35 км)",
+                muteOnText: "Хомӯш кардани садо (Mute)",
+                muteOffText: "Фаъол кардани садо",
+                waveLabel: "То расидани мавҷ",
+                btnAction: "Дастурамал",
+                trackElapsed: "Вақт аз сабт:",
+                trackPop: "Аҳолӣ дар минтақаи хатар:",
+                trackDistricts: "Ноҳияҳо дар радиуси ҲФ:",
+                trackResponse: "Қувваҳои наҷот:",
+                stat1: "Пойгоҳҳои мониторинги ҶТ",
+                stat1Sub: "4 минтақа • 100% онлайн",
+                stat2: "Зилзила (24с)",
+                statLastLoc: "Рашт (НТҶ) • умқи 14 км",
+                stat3: "Хатари сӯхтор",
+                statFireSub: "Бохтар / Шаҳритус (Хатлон)",
+                stat4: "Сатҳи дарёҳо / Обхезӣ",
+                statFloodSub: "д. Панҷ (Хоруғ) / д. Вахш",
+                mapTitle: "Харитаи фаврии ҳолатҳои фавқулоддаи Тоҷикистон",
+                lblFilterHigh: "Хатарҳо ҳастанд",
+                lblFilterMod: "Эҳтимолӣ",
+                lblFilterQuiet: "Ором",
+                lblDistFilter: "Минтақа:",
+                regFilterAll: "Тамоми ҶТ",
+                lblHazQuake: "Заминларза",
+                lblHazFire: "Сӯхтор",
+                lblHazFlood: "Обхезӣ / Сел",
+                mapLblSughd: "СУҒД",
+                mapLblRrp: "НТҶ",
+                mapLblKhatlon: "ХАТЛОН",
+                mapLblGbao: "ВМКБ",
+                legendTitle: "Пойгоҳҳои мониторинги ҶТ",
+                leg1: "Хатари фаъол / ҲФ",
+                leg2: "Хатари эҳтимолӣ",
+                leg3: "Ором (Ҳолати муқаррарӣ)",
+                leg4: "ш. Душанбе (Маркази пойтахт)",
+                feedTitle: "Навори фаврии ҲФ",
+                tabAll: "Ҳама",
+                tabQuake: "Зилзила",
+                tabFire: "Сӯхтор",
+                tabFlood: "Обхезӣ",
+                tabMud: "Сел",
+                actionReportTitle: "Хабар додан дар бораи ҲФ",
+                actionReportSub: "Фиристодани хабари фаврӣ ба диспетчери система бо координатҳо",
+                actionSafeTitle: "Ман дар бехатарӣ ҳастам",
+                actionSafeSub: "Бақайдгирии ҳолати бехатарӣ барои наздикон ва хадамоти наҷот",
+                checklistTitle: "Дастурамал «Чӣ бояд кард» ҳангоми ҲФ",
+                checklistSub: "Дастурҳо барои аҳолӣ ҳангоми ҲФ",
+                gTabQuake: "Заминларза",
+                gTabFire: "Сӯхтор",
+                gTabFlood: "Обхезӣ",
+                gTabMud: "Сел",
+                gTabAva: "Тарма",
+                shelterTitle: "Нуқтаҳои ҷойгиркунии вақтӣ (ПВР)",
+                shelterSub: "Минтақаҳои бехатари кӯчонидан, стадионҳо, боғҳо ва мактабҳо дар Ҷумҳурии Тоҷикистон",
+                shelterSearchPlaceholder: "Ҷустуҷӯи ПВР ё шаҳр...",
+                optRegAll: "Ҳама минтақаҳои ҶТ",
+                optRegDush: "ш. Душанбе",
+                optRegRrp: "НТҶ (Рашт, Ваҳдат, Норак)",
+                optRegSughd: "Вилояти Суғд",
+                optRegKhatlon: "Вилояти Хатлон",
+                optRegGbao: "ВМКБ (Помир)",
+                authBtnLabel: "Рӯйхатгирӣ / Вуруд",
+                mAuthTabReg: "Рӯйхатгирии SMS/Push",
+                mAuthTabLogin: "Вуруд ба Кабинет",
+                lblRegName: "Н.Н.О. шаҳрванд *",
+                lblRegPhone: "Рақами телефон (+992) *",
+                lblRegRegion: "Минтақа / Вилояти ҶТ *",
+                lblRegDistrict: "Шаҳр / Ноҳияи огоҳӣ *",
+                lblRegTypes: "Намудҳои хатар барои SMS/Push",
+                lblRegPass: "Рамз (Пароль) *",
+                btnSubmitReg: "Обуна шудан ва Сохтани Кабинет",
+                lblLoginPhone: "Рақами телефон (+992) *",
+                lblLoginPass: "Рамз (Пароль) *",
+                btnSubmitLogin: "Вуруд ба Кабинет",
+                cbQuake: "Заминларза",
+                cbFire: "Сӯхтор",
+                cbFlood: "Обхезӣ / Сел",
+                cbMud: "Тарма"
+            }
+        };
+
+        // REGION NAMES
+        const regionNames = {
+            dushanbe: { RU: "г. Душанбе", TJ: "ш. Душанбе" },
+            sughd: { RU: "Согдийская обл.", TJ: "Вилояти Суғд" },
+            rrp: { RU: "РРП (НТҶ)", TJ: "НТҶ (РРП)" },
+            khatlon: { RU: "Хатлонская обл.", TJ: "Вилояти Хатлон" },
+            gbao: { RU: "ГБАО (Памир)", TJ: "ВМКБ (Помир)" }
+        };
+
+        // ДАННЫЕ ИЗ DJANGO (редактируются в админ-панели /admin/)
+        const PAGE_DATA = JSON.parse(document.getElementById('page-data').textContent);
+        const districtsByRegion = PAGE_DATA.districtsByRegion;
+        const alertScenarios = PAGE_DATA.alertScenarios;
+        const eventsData = PAGE_DATA.eventsData;
+        const safetyGuides = PAGE_DATA.safetyGuides;
+        const sheltersData = PAGE_DATA.sheltersData;
+        const URL_ALERT = "{% url 'alerts:api_alert' %}";
+        const URL_REPORT = "{% url 'alerts:api_report' %}";
+        const URL_SAFE = "{% url 'alerts:api_safe' %}";
+        const URL_SUBSCRIBE = "{% url 'alerts:api_subscribe' %}";
+        let serverAlertElapsed = 0; // сколько секунд назад админ включил тревогу
+
+        // GLOBAL STATE
+        let currentLang = 'RU';
+        let alertSimActive = false;
+        let currentAlertScenario = 'quake';
+        let currentGuideCategory = 'quake';
+        let isSirenMuted = false;
+        let currentUser = null;
+        let staticMapFilter = 'all';
+        let staticRegionFilter = 'all';
+        let staticHazardFilter = 'all';
+        let selectedRegionKey = 'rrp';
+        let selectedDistrictId = 'rasht';
+
+        let countdownInterval = null;
+        let elapsedInterval = null;
+        let sirenSweepInterval = null;
+        let audioCtx = null;
+        let osc = null;
+        let masterGain = null;
+
+        // INITIALIZATION
+        window.onload = function() {
+            startClock();
+            renderStaticMapDots();
+            selectDistrictDetail('rrp', 'rasht');
+            updateDistrictsDropdown();
+            renderEvents('all');
+            renderSafetyGuides('quake');
+            renderShelters();
+            checkStoredUser();
+        };
+
+        // LIVE DUSHANBE CLOCK
+        function startClock() {
+            const update = () => {
+                const now = new Date();
+                const hours = String(now.getHours()).padStart(2, '0');
+                const mins = String(now.getMinutes()).padStart(2, '0');
+                const secs = String(now.getSeconds()).padStart(2, '0');
+                const el = document.getElementById('live-clock');
+                if (el) el.innerText = `${hours}:${mins}:${secs}`;
+            };
+            update();
+            setInterval(update, 1000);
+        }
+
+        // TAJIKISTAN STATIC RADAR SVG MAP MARKERS RENDERER (29 DISTRICTS)
+        function renderStaticMapDots() {
+            const container = document.getElementById('static-district-dots');
+            if (!container) return;
+            container.innerHTML = '';
+
+            let visibleCount = 0;
+            const activeScen = alertSimActive ? alertScenarios[currentAlertScenario] : null;
+
+            Object.keys(districtsByRegion).forEach(regKey => {
+                if (staticRegionFilter !== 'all' && staticRegionFilter !== regKey) return;
+
+                const districts = districtsByRegion[regKey];
+                districts.forEach(d => {
+                    if (staticMapFilter === 'high' && d.status !== 'high') return;
+                    if (staticMapFilter === 'moderate' && d.status !== 'moderate') return;
+                    if (staticMapFilter === 'quiet' && d.status !== 'quiet') return;
+                    if (staticHazardFilter !== 'all' && d.hazardType !== staticHazardFilter) return;
+
+                    visibleCount++;
+
+                    let colorHex = '#10b981'; // Green (Quiet)
+                    let strokeHex = '#047857';
+                    let radius = 6.5;
+                    let isPulse = false;
+
+                    if (d.status === 'high') {
+                        colorHex = '#ef4444'; // Red (Active Threat)
+                        strokeHex = '#ffffff';
+                        radius = 10;
+                        isPulse = true;
+                    } else if (d.status === 'moderate') {
+                        colorHex = '#f59e0b'; // Yellow (Predicted Risk)
+                        strokeHex = '#ffffff';
+                        radius = 8.5;
+                        isPulse = true;
+                    }
+
+                    const inThreatRadius = activeScen && activeScen.affectedIds.includes(d.id);
+                    const isSelected = (selectedDistrictId === d.id);
+
+                    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                    g.setAttribute('class', 'cursor-pointer group');
+                    g.onclick = () => selectDistrictDetail(regKey, d.id);
+                    g.onmouseenter = () => {
+                        dot.setAttribute('r', (d.isCapital ? 9.5 : radius) + 2.5);
+                        dot.setAttribute('stroke', '#fde047');
+                    };
+                    g.onmouseleave = () => {
+                        dot.setAttribute('r', d.isCapital ? 9.5 : radius);
+                        dot.setAttribute('stroke', d.isCapital ? '#38bdf8' : strokeHex);
+                    };
+
+                    if (isSelected || inThreatRadius) {
+                        const selRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                        selRing.setAttribute('cx', d.svgX);
+                        selRing.setAttribute('cy', d.svgY);
+                        selRing.setAttribute('r', radius + 7);
+                        selRing.setAttribute('fill', 'none');
+                        selRing.setAttribute('stroke', inThreatRadius ? '#fde047' : '#38bdf8');
+                        selRing.setAttribute('stroke-width', '2');
+                        selRing.setAttribute('stroke-dasharray', inThreatRadius ? '3,2' : 'none');
+                        g.appendChild(selRing);
+                    }
+
+                    if (isPulse) {
+                        const pulseRing = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                        pulseRing.setAttribute('cx', d.svgX);
+                        pulseRing.setAttribute('cy', d.svgY);
+                        pulseRing.setAttribute('r', radius + 5.5);
+                        pulseRing.setAttribute('fill', colorHex);
+                        pulseRing.setAttribute('class', 'pulse-active-dot');
+                        g.appendChild(pulseRing);
+                    }
+
+                    // Special Capital Diamond Halo for Dushanbe
+                    if (d.isCapital) {
+                        const capDiamond = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                        capDiamond.setAttribute('x', d.svgX - 9);
+                        capDiamond.setAttribute('y', d.svgY - 9);
+                        capDiamond.setAttribute('width', '18');
+                        capDiamond.setAttribute('height', '18');
+                        capDiamond.setAttribute('rx', '3');
+                        capDiamond.setAttribute('fill', 'none');
+                        capDiamond.setAttribute('stroke', '#38bdf8');
+                        capDiamond.setAttribute('stroke-width', '2');
+                        capDiamond.setAttribute('transform', `rotate(45 ${d.svgX} ${d.svgY})`);
+                        g.appendChild(capDiamond);
+                    }
+
+                    const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    dot.setAttribute('cx', d.svgX);
+                    dot.setAttribute('cy', d.svgY);
+                    dot.setAttribute('r', d.isCapital ? 9.5 : radius);
+                    dot.setAttribute('fill', colorHex);
+                    dot.setAttribute('stroke', d.isCapital ? '#38bdf8' : strokeHex);
+                    dot.setAttribute('stroke-width', d.isCapital ? '2.4' : '1.8');
+                    g.appendChild(dot);
+
+                    if (d.isCapital) {
+                        const core = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                        core.setAttribute('cx', d.svgX);
+                        core.setAttribute('cy', d.svgY);
+                        core.setAttribute('r', 3);
+                        core.setAttribute('fill', '#ffffff');
+                        core.setAttribute('class', 'pointer-events-none');
+                        g.appendChild(core);
+                    }
+
+                    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    label.setAttribute('x', d.svgX);
+                    label.setAttribute('y', d.svgY + (d.isCapital ? 23 : radius + 12));
+                    label.setAttribute('font-family', 'Inter, sans-serif');
+                    label.setAttribute('font-size', d.isCapital ? '11.5' : '10');
+                    label.setAttribute('font-weight', d.isCapital || isSelected || inThreatRadius ? '900' : '700');
+                    label.setAttribute('fill', d.isCapital ? '#7dd3fc' : (inThreatRadius ? '#fde047' : '#f8fafc'));
+                    label.setAttribute('stroke', '#020617');
+                    label.setAttribute('stroke-width', '3');
+                    label.setAttribute('paint-order', 'stroke');
+                    label.setAttribute('text-anchor', 'middle');
+                    label.setAttribute('class', 'pointer-events-none select-none');
+                    label.textContent = currentLang === 'TJ' ? d.nameTj : d.nameRu;
+                    g.appendChild(label);
+
+                    container.appendChild(g);
+                });
+            });
+
+            const counterEl = document.getElementById('map-visible-counter');
+            if (counterEl) counterEl.innerText = `${visibleCount} / 29`;
+        }
+
+        // DETAILED DISTRICT INSPECTOR CARD RENDERER (BELOW MAP)
+        function selectDistrictDetail(regKey, distId) {
+            selectedRegionKey = regKey;
+            selectedDistrictId = distId;
+            renderStaticMapDots();
+
+            const panel = document.getElementById('district-detail-panel');
+            if (!panel) return;
+
+            const list = districtsByRegion[regKey] || [];
+            const d = list.find(item => item.id === distId) || list[0];
+            if (!d) return;
+
+            const distName = currentLang === 'TJ' ? d.nameTj : d.nameRu;
+            const regName = regionNames[regKey][currentLang];
+            const metricText = currentLang === 'TJ' ? d.metricTj : d.metricRu;
+            const pvrText = currentLang === 'TJ' ? d.pvrTj : d.pvrRu;
+            const timeText = currentLang === 'TJ' ? d.timeTj : d.timeRu;
+
+            let statusBadge = '';
+            if (d.status === 'high') {
+                statusBadge = `<span class="px-2.5 py-0.5 rounded-md bg-red-500/20 text-red-400 border border-red-500/40 font-extrabold text-[11px]"><i class="fa-solid fa-circle-exclamation mr-1"></i>${currentLang === 'TJ' ? 'Хатари фаъол / ҲФ' : 'Активная угроза / ЧС'}</span>`;
+            } else if (d.status === 'moderate') {
+                statusBadge = `<span class="px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-400 border border-amber-500/40 font-extrabold text-[11px]"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${currentLang === 'TJ' ? 'Хатари эҳтимолӣ' : 'Предполагаемый риск'}</span>`;
+            } else {
+                statusBadge = `<span class="px-2.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-extrabold text-[11px]"><i class="fa-solid fa-circle-check mr-1"></i>${currentLang === 'TJ' ? 'Ором (Муътадил)' : 'Спокойно (Штатно)'}</span>`;
+            }
+
+            const hazardIconMap = {
+                quake: `<i class="fa-solid fa-house-crack text-amber-400 mr-1.5"></i>${currentLang === 'TJ' ? 'Заминларза' : 'Сейсмический контроль'}`,
+                fire: `<i class="fa-solid fa-fire text-orange-400 mr-1.5"></i>${currentLang === 'TJ' ? 'Сӯхтор' : 'Пожарный контроль'}`,
+                flood: `<i class="fa-solid fa-water text-sky-400 mr-1.5"></i>${currentLang === 'TJ' ? 'Обхезӣ / Сел' : 'Гидропост / Сель'}`,
+                none: `<i class="fa-solid fa-shield-check text-emerald-400 mr-1.5"></i>${currentLang === 'TJ' ? 'Хатар сабт нашудааст' : 'Угроз не зафиксировано'}`
+            };
+
+            const subBtnLabel = currentLang === 'TJ' ? 'Обуна ба ноҳия' : 'Подписаться на район';
+
+            panel.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-slate-800 text-xs font-mono uppercase text-amber-400 font-bold">${regName}</span>
+                            <h4 class="text-base font-black text-white">${distName}</h4>
+                            ${statusBadge}
+                        </div>
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 pt-0.5">
+                            <span>${hazardIconMap[d.hazardType]}</span>
+                            <span class="text-amber-300 font-semibold"><i class="fa-solid fa-chart-line mr-1 text-slate-400"></i>${metricText}</span>
+                            <span class="text-emerald-400 font-medium"><i class="fa-solid fa-tent mr-1"></i>${pvrText}</span>
+                            <span class="text-slate-400 text-[11px]"><i class="fa-regular fa-clock mr-1"></i>${timeText}</span>
+                        </div>
+                    </div>
+
+                    <button onclick="subscribeDistrictFromMap('${regKey}', '${d.id}', '${distName}')" class="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs shadow-md flex items-center gap-2 transition shrink-0">
+                        <i class="fa-solid fa-bell"></i>
+                        <span>${subBtnLabel}</span>
+                    </button>
+                </div>
+            `;
+        }
+
+        function filterStaticMap(type) {
+            staticMapFilter = type;
+            document.getElementById('map-filter-all').className = type === 'all'
+                ? "px-2.5 py-1 rounded bg-slate-800 text-white font-bold transition"
+                : "px-2.5 py-1 rounded text-slate-400 hover:text-white font-semibold transition";
+
+            document.getElementById('map-filter-high').className = type === 'high'
+                ? "px-2.5 py-1 rounded bg-red-950/90 text-red-400 font-bold border border-red-500/50 transition flex items-center gap-1.5"
+                : "px-2.5 py-1 rounded text-red-400 hover:text-red-300 font-semibold transition flex items-center gap-1.5";
+
+            document.getElementById('map-filter-moderate').className = type === 'moderate'
+                ? "px-2.5 py-1 rounded bg-amber-950/90 text-amber-400 font-bold border border-amber-500/50 transition flex items-center gap-1.5"
+                : "px-2.5 py-1 rounded text-amber-400 hover:text-amber-300 font-semibold transition flex items-center gap-1.5";
+
+            document.getElementById('map-filter-quiet').className = type === 'quiet'
+                ? "px-2.5 py-1 rounded bg-emerald-950/90 text-emerald-400 font-bold border border-emerald-500/50 transition flex items-center gap-1.5"
+                : "px-2.5 py-1 rounded text-emerald-400 hover:text-emerald-300 font-semibold transition flex items-center gap-1.5";
+
+            renderStaticMapDots();
+        }
+
+        function filterMapRegion(regKey) {
+            staticRegionFilter = regKey;
+            ['all', 'sughd', 'rrp', 'khatlon', 'gbao'].forEach(k => {
+                const btn = document.getElementById(`reg-filter-${k}`);
+                if (!btn) return;
+                if (k === regKey) {
+                    btn.className = "px-2 py-1 rounded-md bg-indigo-600 text-white font-bold transition";
+                } else {
+                    btn.className = "px-2 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition";
+                }
+            });
+
+            ['sughd', 'rrp', 'khatlon', 'gbao'].forEach(k => {
+                const poly = document.getElementById(`poly-${k}`);
+                if (!poly) return;
+                if (regKey === 'all' || regKey === k) {
+                    poly.setAttribute('fill-opacity', '1');
+                    poly.setAttribute('stroke-width', regKey === k ? '2.6' : '1.3');
+                } else {
+                    poly.setAttribute('fill-opacity', '0.32');
+                    poly.setAttribute('stroke-width', '0.8');
+                }
+            });
+
+            renderStaticMapDots();
+        }
+
+        function filterMapHazard(hazType) {
+            staticHazardFilter = hazType;
+            const mapIds = { all: 'haz-filter-all', quake: 'haz-filter-quake', fire: 'haz-filter-fire', flood: 'haz-filter-flood' };
+            Object.keys(mapIds).forEach(k => {
+                const btn = document.getElementById(mapIds[k]);
+                if (!btn) return;
+                if (k === hazType) {
+                    btn.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white font-bold transition flex items-center gap-1";
+                } else {
+                    btn.className = "px-2.5 py-1 rounded-md bg-slate-950 text-slate-300 hover:text-white border border-slate-800 transition flex items-center gap-1";
+                }
+            });
+            renderStaticMapDots();
+        }
+
+        // INTERACTIVE EMERGENCY ALERT SIMULATION (RADIUS, TRACKING, AUTOMATIC SIREN + MUTE)
+        function toggleAlertSimulation() {
+            alertSimActive = !alertSimActive;
+            const banner = document.getElementById('alert-banner');
+            const statusText = document.getElementById('status-text');
+            const statusBadge = document.getElementById('header-status-badge');
+            const statusDot = document.getElementById('status-dot');
+            const simBtnText = document.getElementById('sim-btn-text');
+            const simBtn = document.getElementById('sim-btn');
+            const staticWaves = document.getElementById('static-alert-waves');
+
+            if (alertSimActive) {
+                isSirenMuted = false;
+                updateMuteButtonUI();
+                setAlertScenario(currentAlertScenario);
+
+                banner.classList.remove('hidden');
+                staticWaves.classList.remove('hidden');
+
+                statusText.innerText = i18n[currentLang].statusAlert;
+                statusBadge.className = "inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse";
+                statusDot.className = "w-2 h-2 rounded-full bg-red-500 mr-1.5 animate-ping";
+
+                simBtnText.innerText = i18n[currentLang].simBtnActive;
+                simBtn.className = "px-3.5 py-2 rounded-lg font-extrabold text-xs flex items-center gap-2 transition-all bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg";
+
+                startElapsedTimer();
+                startSirenAudio();
+                renderStaticMapDots();
+            } else {
+                banner.classList.add('hidden');
+                staticWaves.classList.add('hidden');
+
+                statusText.innerText = i18n[currentLang].statusActive;
+                statusBadge.className = "inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30";
+                statusDot.className = "w-2 h-2 rounded-full bg-emerald-400 mr-1.5 animate-pulse";
+
+                simBtnText.innerText = i18n[currentLang].simBtnText;
+                simBtn.className = "px-3.5 py-2 rounded-lg font-extrabold text-xs flex items-center gap-2 transition-all bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/50 shadow-sm";
+
+                clearInterval(countdownInterval);
+                clearInterval(elapsedInterval);
+                stopSirenAudio();
+                renderStaticMapDots();
+            }
+        }
+
+        function setAlertScenario(scenKey) {
+            currentAlertScenario = scenKey;
+            const scen = alertScenarios[scenKey] || alertScenarios.quake;
+
+            ['quake', 'fire', 'flood'].forEach(k => {
+                const btn = document.getElementById(`scen-btn-${k}`);
+                if (!btn) return;
+                if (k === scenKey) {
+                    btn.className = "px-3 py-1 rounded-lg text-xs font-extrabold bg-yellow-400 text-black shadow-md transition flex items-center gap-1.5";
+                } else {
+                    btn.className = "px-3 py-1 rounded-lg text-xs font-bold bg-black/45 text-white hover:bg-black/65 border border-white/25 transition flex items-center gap-1.5";
+                }
+            });
+
+            const copy = scen[currentLang];
+            document.getElementById('alert-epicenter-badge').innerText = copy.badge;
+            document.getElementById('alert-title').innerText = copy.title;
+            document.getElementById('alert-instruction').innerText = copy.instruction;
+            document.getElementById('incident-pop-count').innerText = copy.pop;
+            document.getElementById('incident-affected-list').innerText = copy.districts;
+            document.getElementById('incident-response-status').innerHTML = `<i class="fa-solid fa-truck-medical"></i> ${copy.response}`;
+
+            const zoneCircle = document.getElementById('threat-radius-circle');
+            const radLine = document.getElementById('threat-radius-line');
+            const tagBg = document.getElementById('threat-radius-tag-bg');
+            const radLabel = document.getElementById('threat-radius-label');
+            const dirArrow = document.getElementById('threat-direction-arrow');
+
+            const stop1 = document.getElementById('zone-grad-stop-1');
+            const stop2 = document.getElementById('zone-grad-stop-2');
+            const stop3 = document.getElementById('zone-grad-stop-3');
+
+            if (zoneCircle) {
+                zoneCircle.setAttribute('cx', scen.svgX);
+                zoneCircle.setAttribute('cy', scen.svgY);
+                zoneCircle.setAttribute('r', scen.svgRadius);
+                zoneCircle.setAttribute('stroke', scen.colorMain);
+            }
+            if (stop1 && stop2 && stop3) {
+                stop1.setAttribute('stop-color', scen.colorMain);
+                stop2.setAttribute('stop-color', scen.colorMain);
+                stop3.setAttribute('stop-color', scen.colorMain);
+            }
+            if (radLine && tagBg && radLabel) {
+                const endX = scen.svgX + scen.svgRadius;
+                radLine.setAttribute('x1', scen.svgX);
+                radLine.setAttribute('y1', scen.svgY);
+                radLine.setAttribute('x2', endX);
+                radLine.setAttribute('y2', scen.svgY);
+
+                const midX = scen.svgX + (scen.svgRadius / 2);
+                tagBg.setAttribute('x', midX - 48);
+                tagBg.setAttribute('y', scen.svgY - 23);
+                radLabel.setAttribute('x', midX);
+                radLabel.setAttribute('y', scen.svgY - 10);
+                radLabel.textContent = copy.radiusLabel;
+            }
+            if (dirArrow) {
+                dirArrow.setAttribute('d', `M ${scen.svgX},${scen.svgY} L ${scen.arrowEndX},${scen.arrowEndY}`);
+            }
+
+            ['wave-c1', 'wave-c2', 'wave-c3'].forEach((id, idx) => {
+                const c = document.getElementById(id);
+                if (c) {
+                    c.setAttribute('cx', scen.svgX);
+                    c.setAttribute('cy', scen.svgY);
+                    c.setAttribute('r', scen.svgRadius);
+                    c.setAttribute('stroke', idx === 1 ? scen.colorSec : scen.colorMain);
+                }
+            });
+
+            if (alertSimActive) {
+                startCountdown(scen.seconds);
+                renderStaticMapDots();
+            }
+        }
+
+        function startCountdown(seconds) {
+            let left = Math.max(0, seconds - serverAlertElapsed);
+            const timerEl = document.getElementById('wave-timer');
+            clearInterval(countdownInterval);
+            timerEl.innerText = `00:${String(left).padStart(2, '0')}`;
+
+            countdownInterval = setInterval(() => {
+                left--;
+                if (left <= 0) {
+                    left = 0;
+                    clearInterval(countdownInterval);
+                    timerEl.innerText = currentLang === 'TJ' ? "00:00 РАСИД" : "00:00 УДАР";
+                } else {
+                    timerEl.innerText = `00:${String(left).padStart(2, '0')}`;
+                }
+            }, 1000);
+        }
+
+        function startElapsedTimer() {
+            let elapsed = serverAlertElapsed;
+            const el = document.getElementById('incident-elapsed-timer');
+            clearInterval(elapsedInterval);
+            el.innerText = "00:00";
+
+            elapsedInterval = setInterval(() => {
+                elapsed++;
+                const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+                const secs = String(elapsed % 60).padStart(2, '0');
+                el.innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        // SIREN WEB AUDIO API + MUTE CONTROL
+        function toggleMuteSiren() {
+            isSirenMuted = !isSirenMuted;
+            updateMuteButtonUI();
+
+            if (isSirenMuted) {
+                stopSirenAudio();
+            } else if (alertSimActive) {
+                startSirenAudio();
+            }
+        }
+
+        function updateMuteButtonUI() {
+            const btn = document.getElementById('banner-mute-btn');
+            const icon = document.getElementById('banner-mute-icon');
+            const txt = document.getElementById('banner-mute-text');
+            if (!btn || !icon || !txt) return;
+
+            if (isSirenMuted) {
+                btn.className = "px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-wide flex items-center gap-2.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border-2 border-slate-500 shadow-lg transition cursor-pointer";
+                icon.className = "fa-solid fa-volume-xmark text-base text-red-400";
+                txt.innerText = i18n[currentLang].muteOffText;
+            } else {
+                btn.className = "px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-wide flex items-center gap-2.5 bg-slate-950 hover:bg-slate-900 text-yellow-300 border-2 border-yellow-400 shadow-xl transition cursor-pointer";
+                icon.className = "fa-solid fa-volume-high text-base text-yellow-400 animate-pulse";
+                txt.innerText = i18n[currentLang].muteOnText;
+            }
+        }
+
+        function startSirenAudio() {
+            if (isSirenMuted) return;
+            stopSirenAudio();
+
+            try {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (!audioCtx) audioCtx = new AudioContextClass();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                osc = audioCtx.createOscillator();
+                masterGain = audioCtx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(480, audioCtx.currentTime);
+                masterGain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+
+                osc.connect(masterGain);
+                masterGain.connect(audioCtx.destination);
+                osc.start();
+
+                let rising = true;
+                sirenSweepInterval = setInterval(() => {
+                    if (!osc || !audioCtx) return;
+                    const now = audioCtx.currentTime;
+                    if (rising) {
+                        osc.frequency.linearRampToValueAtTime(920, now + 1.1);
+                    } else {
+                        osc.frequency.linearRampToValueAtTime(480, now + 1.1);
+                    }
+                    rising = !rising;
+                }, 1150);
+            } catch (e) {
+                console.warn("Web Audio fallback:", e);
+            }
+        }
+
+        function stopSirenAudio() {
+            if (sirenSweepInterval) {
+                clearInterval(sirenSweepInterval);
+                sirenSweepInterval = null;
+            }
+            if (osc) {
+                try {
+                    osc.stop();
+                    osc.disconnect();
+                } catch (e) {}
+                osc = null;
+            }
+        }
+
+        // CASCADE REGION -> DISTRICT DROPDOWN
+        function updateDistrictsDropdown() {
+            const regSelect = document.getElementById('reg-region');
+            const distSelect = document.getElementById('reg-district');
+            if (!regSelect || !distSelect) return;
+
+            const selectedReg = regSelect.value;
+            let list = [];
+            if (selectedReg === 'dushanbe') {
+                list = [
+                    { id: 'dushanbe-sino', nameRu: 'р-н Сино (г. Душанбе)', nameTj: 'н. Сино (ш. Душанбе)' },
+                    { id: 'dushanbe-somoni', nameRu: 'р-н Исмоили Сомони (г. Душанбе)', nameTj: 'н. Исмоили Сомонӣ (ш. Душанбе)' },
+                    { id: 'dushanbe-shohmansur', nameRu: 'р-н Шохмансур (г. Душанбе)', nameTj: 'н. Шоҳмансур (ш. Душанбе)' },
+                    { id: 'dushanbe-firdavsi', nameRu: 'р-н Фирдавси (г. Душанбе)', nameTj: 'н. Фирдавсӣ (ш. Душанбе)' }
+                ];
+            } else {
+                list = districtsByRegion[selectedReg] || [];
+            }
+
+            distSelect.innerHTML = '';
+            list.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.textContent = currentLang === 'TJ' ? d.nameTj : d.nameRu;
+                distSelect.appendChild(opt);
+            });
+        }
+
+        function subscribeDistrictFromMap(regKey, distId, name) {
+            const targetReg = distId === 'dushanbe' ? 'dushanbe' : regKey;
+            if (!currentUser) {
+                openAuthModal('register');
+                document.getElementById('reg-region').value = targetReg;
+                updateDistrictsDropdown();
+                if (targetReg !== 'dushanbe') {
+                    document.getElementById('reg-district').value = distId;
+                }
+                alertModal(currentLang === 'TJ'
+                    ? `Барои обуна шудан ба «${name}» рӯйхатгириро анҷом диҳед.`
+                    : `Для подписки на «${name}» завершите регистрацию.`);
+            } else {
+                currentUser.regionId = targetReg;
+                currentUser.districtId = distId;
+                const regText = regionNames[targetReg][currentLang];
+                currentUser.locationStr = `${regText} / ${name}`;
+                document.getElementById('user-display-location').innerText = currentUser.locationStr;
+                localStorage.setItem('kchs_tj_user', JSON.stringify(currentUser));
+                alertModal(currentLang === 'TJ'
+                    ? `✅ Шумо ба огоҳиҳои SMS/Push-и «${name}» (${regText}) обуна шудед!`
+                    : `✅ Вы подписаны на SMS/Push-оповещения по району: ${name} (${regText})`);
+            }
+        }
+
+        // EVENTS FEED RENDERER
+        function renderEvents(filter) {
+            const container = document.getElementById('events-list');
+            container.innerHTML = '';
+
+            const filtered = eventsData.filter(e => {
+                if (filter === 'all') return true;
+                if (filter === 'mud_ava') return e.type === 'mudslide' || e.type === 'avalanche';
+                return e.type === filter;
+            });
+
+            document.getElementById('feed-count').innerText = currentLang === 'TJ'
+                ? `${filtered.length} ҳодиса`
+                : `${filtered.length} событий`;
+
+            filtered.forEach(ev => {
+                let badgeBg = 'bg-slate-800 text-slate-300';
+                if (ev.severity === 'danger') badgeBg = 'bg-red-500/20 text-red-400 border border-red-500/30';
+                if (ev.severity === 'fire') badgeBg = 'bg-orange-500/20 text-orange-400 border border-orange-500/30';
+                if (ev.severity === 'flood') badgeBg = 'bg-sky-500/20 text-sky-400 border border-sky-500/30';
+                if (ev.severity === 'warning') badgeBg = 'bg-amber-500/20 text-amber-400 border border-amber-500/30';
+                if (ev.severity === 'info') badgeBg = 'bg-blue-500/20 text-blue-400 border border-blue-500/30';
+
+                const title = currentLang === 'TJ' ? ev.titleTj : ev.titleRu;
+                const loc = currentLang === 'TJ' ? ev.locTj : ev.locRu;
+                const time = currentLang === 'TJ' ? ev.timeTj : ev.timeRu;
+
+                const card = document.createElement('div');
+                card.className = "p-3 rounded-xl bg-slate-900/90 border border-cardborder hover:border-slate-600 transition";
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="px-2 py-0.5 font-mono font-black text-[10px] rounded ${badgeBg}">${ev.badge}</span>
+                            <h4 class="text-xs font-bold text-white">${title}</h4>
+                        </div>
+                        <span class="text-[10px] text-slate-500 whitespace-nowrap">${time}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1.5">
+                        <i class="fa-solid fa-location-dot text-slate-500"></i>
+                        <span>${loc}</span>
+                    </p>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function filterEvents(type) {
+            const tabMap = { all: 'tab-all', quake: 'tab-quake', fire: 'tab-fire', flood: 'tab-flood', mud_ava: 'tab-mud' };
+            Object.keys(tabMap).forEach(t => {
+                const tab = document.getElementById(tabMap[t]);
+                if (!tab) return;
+                if (t === type) {
+                    tab.className = 'py-1.5 text-center text-amber-400 border-b-2 border-amber-400 font-bold';
+                } else {
+                    tab.className = 'py-1.5 text-center text-slate-400 hover:text-slate-200';
+                }
+            });
+            renderEvents(type);
+        }
+
+        // SAFETY GUIDES RENDERER
+        function renderSafetyGuides(category) {
+            currentGuideCategory = category;
+            const container = document.getElementById('guide-content');
+            container.innerHTML = '';
+            const catObj = safetyGuides[category] || safetyGuides.quake;
+            const guides = catObj[currentLang] || catObj.RU;
+
+            guides.forEach(g => {
+                const card = document.createElement('div');
+                card.className = "bg-slate-900/90 rounded-xl p-4 border border-cardborder space-y-2.5";
+                card.innerHTML = `
+                    <div class="flex items-center space-x-3 border-b border-slate-800 pb-2.5">
+                        <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 text-base shrink-0">
+                            <i class="fa-solid ${g.icon}"></i>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">${g.stage}</span>
+                            <h4 class="font-bold text-sm text-white">${g.title}</h4>
+                        </div>
+                    </div>
+                    <ul class="space-y-1.5 text-xs text-slate-300">
+                        ${g.items.map(it => `<li class="flex items-start gap-2"><span class="text-amber-400 font-bold">•</span> <span>${it}</span></li>`).join('')}
+                    </ul>
+                `;
+                container.appendChild(card);
+            });
+
+            ['quake', 'fire', 'flood', 'mud', 'avalanche'].forEach(cat => {
+                const btn = document.getElementById(`guide-tab-${cat}`);
+                if (!btn) return;
+                if (cat === category) {
+                    btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition";
+                } else {
+                    btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:bg-slate-700 transition";
+                }
+            });
+        }
+
+        function setGuideCategory(cat) {
+            renderSafetyGuides(cat);
+        }
+
+        // SHELTERS RENDERER (WITH REGION FILTER + LIVE SEARCH)
+        function renderShelters() {
+            const container = document.getElementById('shelter-cards');
+            if (!container) return;
+            container.innerHTML = '';
+
+            const region = document.getElementById('region-select').value;
+            const query = (document.getElementById('shelter-search').value || '').trim().toLowerCase();
+
+            const filtered = sheltersData.filter(s => {
+                const matchesRegion = (region === 'all' || s.region === region);
+                const matchesSearch = !query || s.name.toLowerCase().includes(query) || s.addr.toLowerCase().includes(query);
+                return matchesRegion && matchesSearch;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="col-span-full text-center py-6 text-xs text-slate-400">${currentLang === 'TJ' ? 'Нуқтаи ПВР ёфт нашуд' : 'Пункты временного размещения по запросу не найдены'}</div>`;
+                return;
+            }
+
+            filtered.forEach(s => {
+                const card = document.createElement('div');
+                card.className = "bg-slate-900/90 rounded-xl p-4 border border-cardborder space-y-2 flex flex-col justify-between";
+                card.innerHTML = `
+                    <div>
+                        <div class="flex items-start justify-between gap-2">
+                            <h4 class="font-bold text-xs text-white">${s.name}</h4>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">${s.status}</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1.5"><i class="fa-solid fa-location-dot text-slate-500 mr-1.5"></i>${s.addr}</p>
+                    </div>
+                    <div class="pt-2 border-t border-slate-800 flex justify-between items-center text-xs">
+                        <span class="text-slate-400">${currentLang === 'TJ' ? 'Ғунҷоиш:' : 'Вместимость:'} <b class="text-amber-400">${s.cap}</b></span>
+                        <button onclick="alertModal('Маршрут к укрытию: ${s.name}')" class="text-xs text-blue-400 hover:text-blue-300 font-bold">
+                            ${currentLang === 'TJ' ? 'Хатсайр →' : 'Маршрут →'}
+                        </button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function filterShelters() {
+            renderShelters();
+        }
+
+        // AUTHENTICATION HANDLERS
+        function openAuthModal(tab) {
+            openModal('auth-modal');
+            switchAuthTab(tab);
+        }
+
+        function switchAuthTab(tab) {
+            const regBtn = document.getElementById('auth-tab-reg');
+            const loginBtn = document.getElementById('auth-tab-login');
+            const formReg = document.getElementById('form-register');
+            const formLogin = document.getElementById('form-login');
+
+            if (tab === 'register') {
+                regBtn.className = "flex-1 py-2 text-center rounded-lg bg-blue-600 text-white font-bold transition";
+                loginBtn.className = "flex-1 py-2 text-center rounded-lg text-slate-400 hover:text-white transition";
+                formReg.classList.remove('hidden');
+                formLogin.classList.add('hidden');
+            } else {
+                loginBtn.className = "flex-1 py-2 text-center rounded-lg bg-blue-600 text-white font-bold transition";
+                regBtn.className = "flex-1 py-2 text-center rounded-lg text-slate-400 hover:text-white transition";
+                formLogin.classList.remove('hidden');
+                formReg.classList.add('hidden');
+            }
+        }
+
+        function handleRegisterSubmit(e) {
+            e.preventDefault();
+            const name = document.getElementById('reg-name').value;
+            const phone = document.getElementById('reg-phone').value;
+            const regSelect = document.getElementById('reg-region');
+            const distSelect = document.getElementById('reg-district');
+
+            const regKey = regSelect.value;
+            const regText = regionNames[regKey][currentLang];
+            const distText = distSelect.options[distSelect.selectedIndex].text;
+
+            currentUser = {
+                name: name,
+                phone: phone,
+                regionId: regKey,
+                districtId: distSelect.value,
+                locationStr: `${regText} / ${distText}`
+            };
+
+            const hazardKeys = ['quake', 'fire', 'flood', 'avalanche'];
+            sendToServer(URL_SUBSCRIBE, {
+                name: name, phone: phone, region: regKey, district: distText,
+                hazards: [...document.querySelectorAll('#form-register input[type=checkbox]')]
+                    .map((cb, i) => cb.checked ? hazardKeys[i] : null).filter(Boolean)
+            });
+
+            localStorage.setItem('kchs_tj_user', JSON.stringify(currentUser));
+            updateUserUI();
+            closeModal('auth-modal');
+            alertModal(`✅ Подписка SMS/Push активирована: ${currentUser.locationStr}`);
+        }
+
+        function handleLoginSubmit(e) {
+            e.preventDefault();
+            const phone = document.getElementById('login-phone').value;
+            currentUser = {
+                name: "Гражданин РТ",
+                phone: phone,
+                regionId: "rrp",
+                districtId: "dushanbe",
+                locationStr: "РРП / г. Душанбе"
+            };
+            localStorage.setItem('kchs_tj_user', JSON.stringify(currentUser));
+            updateUserUI();
+            closeModal('auth-modal');
+            alertModal("✅ Успешный вход в личный кабинет.");
+        }
+
+        function checkStoredUser() {
+            const saved = localStorage.getItem('kchs_tj_user');
+            if (saved) {
+                try {
+                    currentUser = JSON.parse(saved);
+                    updateUserUI();
+                } catch (e) {}
+            }
+        }
+
+        function updateUserUI() {
+            const guestBtn = document.getElementById('guest-auth-btn');
+            const profileBadge = document.getElementById('user-profile-badge');
+
+            if (currentUser) {
+                guestBtn.classList.add('hidden');
+                profileBadge.classList.remove('hidden');
+                document.getElementById('user-display-name').innerText = currentUser.name;
+                document.getElementById('user-display-location').innerText = currentUser.locationStr;
+            } else {
+                guestBtn.classList.remove('hidden');
+                profileBadge.classList.add('hidden');
+            }
+        }
+
+        function logoutUser() {
+            currentUser = null;
+            localStorage.removeItem('kchs_tj_user');
+            updateUserUI();
+            alertModal("Вы вышли из кабинета оповещений.");
+        }
+
+        // MODALS & TOASTS
+        function openModal(id) {
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function scrollToSafetyModal() {
+            document.getElementById('guide-content').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function autoGeolocate() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(pos => {
+                    const input = document.getElementById('report-loc-input');
+                    if (input) input.value = `РТ GPS: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
+                }, () => alertModal("Укажите город или район Таджикистана вручную."));
+            }
+        }
+
+        function handleReportSubmit(e) {
+            e.preventDefault();
+            const form = e.target;
+            sendToServer(URL_REPORT, {
+                contact: form.querySelector('input[type=text]').value,
+                incident_type: document.getElementById('report-incident-type').value,
+                location: document.getElementById('report-loc-input').value,
+                description: form.querySelector('textarea').value
+            });
+            form.reset();
+            closeModal('report-modal');
+            alertModal("✅ Срочное сообщение передано диспетчеру системы.");
+        }
+
+        function handleSafeSubmit(e) {
+            e.preventDefault();
+            const name = document.getElementById('safe-name').value;
+            sendToServer(URL_SAFE, { name: name, location: document.getElementById('safe-loc').value });
+            e.target.reset();
+            closeModal('safe-modal');
+            alertModal(`✅ Статус «В безопасности» зарегистрирован в базе системы для: ${name}`);
+        }
+
+        function alertModal(msg) {
+            const toast = document.createElement('div');
+            toast.className = "fixed bottom-5 right-5 z-[2000] bg-slate-900 border border-amber-500 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center space-x-3 transition-all";
+            toast.innerHTML = `<i class="fa-solid fa-circle-info text-amber-400 text-base"></i><span class="text-xs font-semibold">${msg}</span>`;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
+        // FULL INTERFACE LANGUAGE SWITCHER (RU / TJ)
+        function setLang(lang) {
+            currentLang = lang;
+            const dict = i18n[lang];
+
+            document.getElementById('btn-lang-ru').className = lang === 'RU' ? "px-2.5 py-1.5 rounded-md bg-slate-800 text-white transition-all" : "px-2.5 py-1.5 rounded-md text-slate-400 hover:text-white transition-all";
+            document.getElementById('btn-lang-tj').className = lang === 'TJ' ? "px-2.5 py-1.5 rounded-md bg-slate-800 text-white transition-all" : "px-2.5 py-1.5 rounded-md text-slate-400 hover:text-white transition-all";
+
+            document.getElementById('header-title').innerText = dict.headerTitle;
+            document.getElementById('header-subtitle').innerText = dict.headerSub;
+            document.getElementById('clock-city-label').innerText = dict.clockCity;
+            document.getElementById('status-text').innerText = alertSimActive ? dict.statusAlert : dict.statusActive;
+            document.getElementById('sim-btn-text').innerText = alertSimActive ? dict.simBtnActive : dict.simBtnText;
+
+            document.getElementById('alert-tag').innerText = dict.alertTag;
+            document.getElementById('scenario-label').innerText = dict.scenarioLabel;
+            document.getElementById('scen-txt-quake').innerText = dict.scenTxtQuake;
+            document.getElementById('scen-txt-fire').innerText = dict.scenTxtFire;
+            document.getElementById('scen-txt-flood').innerText = dict.scenTxtFlood;
+            document.getElementById('wave-timer-label').innerText = dict.waveLabel;
+            document.getElementById('btn-action-text').innerText = dict.btnAction;
+            document.getElementById('track-lbl-elapsed').innerText = dict.trackElapsed;
+            document.getElementById('track-lbl-pop').innerText = dict.trackPop;
+            document.getElementById('track-lbl-districts').innerText = dict.trackDistricts;
+            document.getElementById('track-lbl-response').innerText = dict.trackResponse;
+            updateMuteButtonUI();
+
+            document.getElementById('stat-1-label').innerText = dict.stat1;
+            document.getElementById('stat-1-sub').innerText = dict.stat1Sub;
+            document.getElementById('stat-2-label').innerText = dict.stat2;
+            document.getElementById('stat-last-loc').innerText = dict.statLastLoc;
+            document.getElementById('stat-3-label').innerText = dict.stat3;
+            document.getElementById('stat-fire-sub').innerText = dict.statFireSub;
+            document.getElementById('stat-4-label').innerText = dict.stat4;
+            document.getElementById('stat-flood-sub').innerText = dict.statFloodSub;
+
+            document.getElementById('map-title').innerText = dict.mapTitle;
+            document.getElementById('map-filter-all').innerText = lang === 'TJ' ? "Ҳама нуқтаҳо (29)" : "Все точки (29)";
+            document.getElementById('lbl-filter-high').innerText = dict.lblFilterHigh;
+            document.getElementById('lbl-filter-mod').innerText = dict.lblFilterMod;
+            document.getElementById('lbl-filter-quiet').innerText = dict.lblFilterQuiet;
+            document.getElementById('lbl-dist-filter').innerText = dict.lblDistFilter;
+            document.getElementById('reg-filter-all').innerText = dict.regFilterAll;
+            document.getElementById('lbl-haz-quake').innerText = dict.lblHazQuake;
+            document.getElementById('lbl-haz-fire').innerText = dict.lblHazFire;
+            document.getElementById('lbl-haz-flood').innerText = dict.lblHazFlood;
+
+            document.getElementById('map-lbl-sughd').textContent = dict.mapLblSughd;
+            document.getElementById('map-lbl-rrp').textContent = dict.mapLblRrp;
+            document.getElementById('map-lbl-khatlon').textContent = dict.mapLblKhatlon;
+            document.getElementById('map-lbl-gbao').textContent = dict.mapLblGbao;
+
+            document.getElementById('legend-title').innerText = dict.legendTitle;
+            document.getElementById('leg-1').innerText = dict.leg1;
+            document.getElementById('leg-2').innerText = dict.leg2;
+            document.getElementById('leg-3').innerText = dict.leg3;
+            document.getElementById('leg-4').innerText = dict.leg4;
+
+            document.getElementById('feed-title').innerText = dict.feedTitle;
+            document.getElementById('tab-all').innerText = dict.tabAll;
+            document.getElementById('tab-quake').innerText = dict.tabQuake;
+            document.getElementById('tab-fire').innerText = dict.tabFire;
+            document.getElementById('tab-flood').innerText = dict.tabFlood;
+            document.getElementById('tab-mud').innerText = dict.tabMud;
+
+            document.getElementById('action-report-title').innerText = dict.actionReportTitle;
+            document.getElementById('action-report-sub').innerText = dict.actionReportSub;
+            document.getElementById('action-safe-title').innerText = dict.actionSafeTitle;
+            document.getElementById('action-safe-sub').innerText = dict.actionSafeSub;
+
+            document.getElementById('checklist-title').innerText = dict.checklistTitle;
+            document.getElementById('checklist-sub').innerText = dict.checklistSub;
+            document.getElementById('g-tab-txt-quake').innerText = dict.gTabQuake;
+            document.getElementById('g-tab-txt-fire').innerText = dict.gTabFire;
+            document.getElementById('g-tab-txt-flood').innerText = dict.gTabFlood;
+            document.getElementById('g-tab-txt-mud').innerText = dict.gTabMud;
+            document.getElementById('g-tab-txt-ava').innerText = dict.gTabAva;
+
+            document.getElementById('shelter-title').innerText = dict.shelterTitle;
+            document.getElementById('shelter-sub').innerText = dict.shelterSub;
+            document.getElementById('shelter-search').placeholder = dict.shelterSearchPlaceholder;
+            document.getElementById('opt-reg-all').innerText = dict.optRegAll;
+            document.getElementById('opt-reg-dush').innerText = dict.optRegDush;
+            document.getElementById('opt-reg-rrp').innerText = dict.optRegRrp;
+            document.getElementById('opt-reg-sughd').innerText = dict.optRegSughd;
+            document.getElementById('opt-reg-khatlon').innerText = dict.optRegKhatlon;
+            document.getElementById('opt-reg-gbao').innerText = dict.optRegGbao;
+
+            document.getElementById('auth-btn-label').innerText = dict.authBtnLabel;
+            document.getElementById('m-auth-tab-reg-text').innerText = dict.mAuthTabReg;
+            document.getElementById('m-auth-tab-login-text').innerText = dict.mAuthTabLogin;
+            document.getElementById('lbl-reg-name').innerText = dict.lblRegName;
+            document.getElementById('lbl-reg-phone').innerText = dict.lblRegPhone;
+            document.getElementById('lbl-reg-region').innerText = dict.lblRegRegion;
+            document.getElementById('lbl-reg-district').innerText = dict.lblRegDistrict;
+            document.getElementById('lbl-reg-types').innerText = dict.lblRegTypes;
+            document.getElementById('lbl-reg-pass').innerText = dict.lblRegPass;
+            document.getElementById('btn-submit-reg').innerText = dict.btnSubmitReg;
+            document.getElementById('lbl-login-phone').innerText = dict.lblLoginPhone;
+            document.getElementById('lbl-login-pass').innerText = dict.lblLoginPass;
+            document.getElementById('btn-submit-login').innerText = dict.btnSubmitLogin;
+            document.getElementById('cb-quake').innerText = dict.cbQuake;
+            document.getElementById('cb-fire').innerText = dict.cbFire;
+            document.getElementById('cb-flood').innerText = dict.cbFlood;
+            document.getElementById('cb-mud').innerText = dict.cbMud;
+
+            setAlertScenario(currentAlertScenario);
+            updateDistrictsDropdown();
+            selectDistrictDetail(selectedRegionKey, selectedDistrictId);
+            renderEvents('all');
+            renderSafetyGuides(currentGuideCategory);
+            renderShelters();
+        }
+
+        // ===== СВЯЗЬ С DJANGO =====
+        function getCookie(name) {
+            const match = document.cookie.match(new RegExp('(^|; )' + name + '=([^;]*)'));
+            return match ? decodeURIComponent(match[2]) : '';
+        }
+
+        function sendToServer(url, payload) {
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify(payload)
+            }).catch(err => console.warn('Не удалось сохранить:', err));
+        }
+
+        // Тревогу включает и выключает только администратор в /admin/
+        function applyServerAlert(state) {
+            if (!state) return;
+            if (state.active && alertScenarios[state.key]) {
+                if (alertSimActive && currentAlertScenario === state.key) return;
+                serverAlertElapsed = state.elapsed || 0;
+                currentAlertScenario = state.key;
+                if (!alertSimActive) {
+                    toggleAlertSimulation();
+                } else {
+                    setAlertScenario(state.key);
+                    startElapsedTimer();
+                }
+            } else if (alertSimActive) {
+                toggleAlertSimulation();
+            }
+        }
+
+        async function pollAlertState() {
+            try {
+                const response = await fetch(URL_ALERT, { cache: 'no-store' });
+                if (response.ok) applyServerAlert(await response.json());
+            } catch (err) { /* нет связи, попробуем в следующий раз */ }
+        }
+
+        window.addEventListener('load', () => {
+            applyServerAlert(PAGE_DATA.alert);
+            setInterval(pollAlertState, 5000);
+        });
+    </script>
+    {% include "alerts/_district_zoom.html" %}
+    {% include "alerts/_real_map.html" %}
+    {% include "alerts/_live_sensors.html" %}
+    {% include "alerts/_route.html" %}
+</body>
+</html>

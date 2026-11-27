@@ -1,0 +1,412 @@
+{# 2-й уровень карты: приближение района (улицы, сёла, ПВР, датчики). Подключается в конце index.html. #}
+<style>
+    #district-zoom-layer { position: absolute; inset: 0; z-index: 30; background: #0f172a; display: none; }
+    #district-zoom-layer.open { display: block; animation: dz-in .35s ease-out; }
+    @keyframes dz-in { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+    #district-zoom-svg text { font-family: Inter, sans-serif; }
+    .dz-label { paint-order: stroke; stroke: #0f172a; stroke-width: 3.5px; stroke-linejoin: round; }
+    .dz-point { cursor: pointer; }
+    .dz-point:hover .dz-dot { stroke: #fde047; stroke-width: 3; }
+    .dz-pulse { animation: dz-pulse 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes dz-pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+    .dz-wave { animation: dz-wave 2.4s ease-out infinite; }
+    .dz-wave.w2 { animation-delay: .8s; } .dz-wave.w3 { animation-delay: 1.6s; }
+    @keyframes dz-wave { 0% { stroke-opacity: .9; stroke-width: 6; } 100% { stroke-opacity: 0; stroke-width: 1; } }
+    .dz-danger-street { animation: dz-blink 1.2s ease-in-out infinite; }
+    @keyframes dz-blink { 50% { stroke-opacity: .25; } }
+</style>
+
+<script>
+(function () {
+    const NS = 'http://www.w3.org/2000/svg';
+    const KM_PER_UNIT = 0.75;           // 1 единица обзорной карты ≈ 0,75 км (ширина РТ ≈ 700 км)
+    const SW = 1000, SH = 600;          // система координат схемы района
+    const schemes = PAGE_DATA.districtSchemes || {};
+    const STATUS_COLOR = { high: '#ef4444', moderate: '#f59e0b', quiet: '#10b981' };
+
+    const T = {
+        RU: {
+            back: '← Назад ко всей карте РТ', zoomBtn: 'Приблизить район (улицы и сёла)', scheme: 'Схема района',
+            width: 'ширина', km: 'км', places: 'Сёла, махалли, джамоаты', pvr: 'ПВР, школы и больницы', sensors: 'Датчики',
+            inZone: 'В зоне поражения', streets: 'улиц', points: 'точек', epicenter: 'Эпицентр', toEpic: 'до эпицентра',
+            here: 'эпицентр в этом районе', safe: 'Район вне расчётного радиуса', hint: 'Двойной клик по точке на карте РТ тоже открывает схему • Esc — назад',
+            noScheme: 'Для этого района схема ещё не заполнена (добавьте точки в админке).',
+            st: { high: 'Активная угроза', moderate: 'Риск', quiet: 'Спокойно' },
+            kind: { center: 'Центр', mahalla: 'Махалля / мкр', village: 'Село', jamoat: 'Джамоат', landmark: 'Объект', bridge: 'Мост',
+                    pvr: 'ПВР', school: 'Школа (ПВР)', hospital: 'Больница', sensor: 'Датчик' },
+            legend: ['Активная угроза', 'Риск', 'Спокойно', 'ПВР / школа', 'Больница', 'Датчик'],
+        },
+        TJ: {
+            back: '← Бозгашт ба харитаи ҶТ', zoomBtn: 'Наздик кардани ноҳия (кӯчаҳо ва деҳаҳо)', scheme: 'Нақшаи ноҳия',
+            width: 'паҳноӣ', km: 'км', places: 'Деҳаҳо, маҳаллаҳо, ҷамоатҳо', pvr: 'НҶМ, мактабҳо ва беморхонаҳо', sensors: 'Датчикҳо',
+            inZone: 'Дар минтақаи хатар', streets: 'кӯча', points: 'нуқта', epicenter: 'Эпимарказ', toEpic: 'то эпимарказ',
+            here: 'эпимарказ дар ҳамин ноҳия', safe: 'Ноҳия берун аз радиуси ҳисобшуда', hint: 'Клики дукарата ба нуқта дар харитаи ҶТ низ нақшаро мекушояд • Esc — бозгашт',
+            noScheme: 'Нақшаи ин ноҳия ҳоло пур карда нашудааст.',
+            st: { high: 'Хатари фаъол', moderate: 'Хатар', quiet: 'Ором' },
+            kind: { center: 'Марказ', mahalla: 'Маҳалла / мкр', village: 'Деҳа', jamoat: 'Ҷамоат', landmark: 'Иншоот', bridge: 'Пул',
+                    pvr: 'НҶМ', school: 'Мактаб (НҶМ)', hospital: 'Беморхона', sensor: 'Датчик' },
+            legend: ['Хатари фаъол', 'Хатар', 'Ором', 'НҶМ / мактаб', 'Беморхона', 'Датчик'],
+        },
+    };
+    const PLACE_KINDS = ['center', 'mahalla', 'village', 'jamoat', 'landmark', 'bridge'];
+    const PVR_KINDS = ['pvr', 'school', 'hospital'];
+
+    let zoom = null;            // {regKey, id} открытого района
+    let selectedPoint = null;   // индекс выбранной точки
+    let lastDotClick = 0;       // время последнего клика по точке обзорной карты
+    let lastSelect = { id: null, t: 0 };
+
+    const t = () => T[currentLang] || T.RU;
+    const nm = o => (currentLang === 'TJ' ? (o.nameTj || o.nameRu) : o.nameRu);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function el(tag, attrs, parent) {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        if (parent) parent.appendChild(e);
+        return e;
+    }
+    function findDistrict(regKey, id) {
+        return (districtsByRegion[regKey] || []).find(d => d.id === id);
+    }
+
+    // ---------- слой в том же окне карты ----------
+    const mapSvg = document.getElementById('tajikistan-svg-map');
+    const mapBox = mapSvg.parentElement;
+    const legendBox = mapBox.querySelector('.absolute.bottom-3.left-3');
+    const layer = document.createElement('div');
+    layer.id = 'district-zoom-layer';
+    layer.innerHTML = `
+        <svg id="district-zoom-svg" viewBox="0 0 ${SW} ${SH}" class="w-full h-full" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+            <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+                <button id="dz-back" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shadow-lg transition"></button>
+                <div id="dz-title" class="px-2.5 py-1 rounded-lg bg-slate-900/95 border border-slate-700 text-[11px] text-slate-200 font-bold"></div>
+            </div>
+            <div id="dz-threat" class="hidden pointer-events-auto px-2.5 py-1.5 rounded-lg bg-red-950/90 border border-red-500/60 text-[11px] text-red-200 font-bold max-w-[280px]"></div>
+        </div>
+        <div id="dz-info" class="hidden absolute top-14 right-3 z-10 w-60 bg-slate-900/95 border border-slate-700 rounded-xl p-3 text-[11px] text-slate-300 shadow-2xl"></div>
+        <div id="dz-legend" class="absolute bottom-3 left-3 bg-slate-900/95 border border-slate-800 p-2 rounded-xl text-[10.5px] space-y-1 shadow-2xl"></div>
+        <div id="dz-hint" class="absolute bottom-3 right-3 hidden sm:block text-[10px] text-slate-500"></div>`;
+    mapBox.appendChild(layer);
+    const svg = layer.querySelector('#district-zoom-svg');
+    layer.querySelector('#dz-back').onclick = () => closeDistrictZoom();
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && zoom) closeDistrictZoom(); });
+    // запоминаем клики по точкам обзорной карты, чтобы поймать двойной клик
+    document.getElementById('static-district-dots').addEventListener('click', () => { lastDotClick = Date.now(); }, true);
+
+    // ---------- расчёт угрозы на уровне улиц ----------
+    function threatFor(d, scheme) {
+        if (!alertSimActive) return null;
+        const scen = alertScenarios[currentAlertScenario];
+        if (!scen) return null;
+        const pxPerKm = SW / scheme.km;
+        const dxKm = (scen.svgX - d.svgX) * KM_PER_UNIT;
+        const dyKm = (scen.svgY - d.svgY) * KM_PER_UNIT;
+        const m = String(scen.RU.radiusLabel || '').match(/\d+/);
+        const radiusKm = m ? Number(m[0]) : scen.svgRadius * KM_PER_UNIT;
+        return {
+            scen, pxPerKm, radiusKm,
+            ex: SW / 2 + dxKm * pxPerKm, ey: SH / 2 + dyKm * pxPerKm, r: radiusKm * pxPerKm,
+            distKm: Math.hypot(dxKm, dyKm),
+            affected: (scen.affectedIds || []).includes(d.id),
+        };
+    }
+    // разворачивает путь из команд M/L/Q справа-налево, чтобы подпись читалась слева направо
+    function leftToRight(d) {
+        const tok = d.trim().match(/[MLQ]|-?\d+(\.\d+)?/g);
+        if (!tok || /[^MLQ\d\s,.\-]/.test(d)) return d;
+        const segs = []; let i = 0, cmd = null;
+        while (i < tok.length) {
+            if (/[MLQ]/.test(tok[i])) cmd = tok[i++];
+            const n = cmd === 'Q' ? 4 : 2;
+            segs.push({ cmd, v: tok.slice(i, i + n).map(Number) }); i += n;
+        }
+        const first = segs[0].v, last = segs[segs.length - 1].v.slice(-2);
+        if (!(first[0] > last[0] + 5)) return d;
+        let out = `M ${last[0]},${last[1]}`;
+        for (let k = segs.length - 1; k > 0; k--) {
+            const prev = segs[k - 1].v.slice(-2), s = segs[k];
+            out += s.cmd === 'Q' ? ` Q ${s.v[0]},${s.v[1]} ${prev[0]},${prev[1]}` : ` L ${prev[0]},${prev[1]}`;
+        }
+        return out;
+    }
+    const kmTo = (th, x, y) => Math.hypot(x - th.ex, y - th.ey) / th.pxPerKm;
+
+    // ---------- отрисовка ----------
+    function render() {
+        if (!zoom) return;
+        const d = findDistrict(zoom.regKey, zoom.id);
+        const scheme = schemes[zoom.id] || { km: 20, features: [], points: [] };
+        if (!d) return closeDistrictZoom();
+        const L = t();
+        svg.innerHTML = '';
+
+        const defs = el('defs', {}, svg);
+        const pat = el('pattern', { id: 'dz-grid', width: 40, height: 40, patternUnits: 'userSpaceOnUse' }, defs);
+        el('path', { d: 'M 40 0 L 0 0 0 40', fill: 'none', stroke: '#22d3ee', 'stroke-width': .5, 'stroke-opacity': .14 }, pat);
+        const glow = el('filter', { id: 'dz-glow', x: '-20%', y: '-20%', width: '140%', height: '140%' }, defs);
+        el('feGaussianBlur', { stdDeviation: 3.5, result: 'b' }, glow);
+        const mg = el('feMerge', {}, glow); el('feMergeNode', { in: 'b' }, mg); el('feMergeNode', { in: 'SourceGraphic' }, mg);
+
+        el('rect', { width: SW, height: SH, fill: '#0f172a' }, svg);
+        el('rect', { width: SW, height: SH, fill: 'url(#dz-grid)' }, svg);
+        el('rect', { x: 6, y: 6, width: SW - 12, height: SH - 12, fill: 'none', stroke: '#38bdf8', 'stroke-opacity': .25, 'stroke-dasharray': '8,6', rx: 10 }, svg);
+
+        const th = threatFor(d, scheme);
+
+        // зона угрозы (под улицами)
+        if (th) {
+            const g = el('g', { 'pointer-events': 'none' }, svg);
+            const rg = el('radialGradient', { id: 'dz-zone', cx: '50%', cy: '50%', r: '50%' }, defs);
+            el('stop', { offset: '0%', 'stop-color': th.scen.colorMain, 'stop-opacity': .24 }, rg);
+            el('stop', { offset: '75%', 'stop-color': th.scen.colorMain, 'stop-opacity': .1 }, rg);
+            el('stop', { offset: '100%', 'stop-color': th.scen.colorMain, 'stop-opacity': .03 }, rg);
+            el('circle', { cx: th.ex, cy: th.ey, r: th.r, fill: 'url(#dz-zone)', stroke: th.scen.colorMain, 'stroke-width': 3, 'stroke-dasharray': '12,8' }, g);
+            ['', 'w2', 'w3'].forEach((w, i) => el('circle', {
+                cx: th.ex, cy: th.ey, r: Math.min(th.r, 520) * (0.35 + i * 0.25), fill: 'none',
+                stroke: i === 1 ? th.scen.colorSec : th.scen.colorMain, class: 'dz-wave ' + w,
+            }, g));
+        }
+
+        // линии: реки, дороги, улицы
+        const styles = {
+            lane: [{ stroke: '#1e293b', w: 1.2 }],
+            river: [{ stroke: '#0ea5e9', w: 12, o: .35 }, { stroke: '#38bdf8', w: 3.5, o: .9 }],
+            canal: [{ stroke: '#0ea5e9', w: 5, o: .6 }],
+            railway: [{ stroke: '#64748b', w: 3, dash: '10,6' }],
+            highway: [{ stroke: '#f59e0b', w: 7, o: .85, glow: true }, { stroke: '#0f172a', w: 1.2, dash: '10,10' }],
+            avenue: [{ stroke: '#e2e8f0', w: 4, o: .85, glow: true }],
+            street: [{ stroke: '#94a3b8', w: 2.2, o: .85 }],
+        };
+        const labelColor = { river: '#7dd3fc', canal: '#7dd3fc', highway: '#fcd34d', avenue: '#f8fafc', street: '#cbd5e1', railway: '#94a3b8' };
+        const order = ['lane', 'river', 'canal', 'railway', 'highway', 'street', 'avenue'];
+        const lines = el('g', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svg);
+        const labels = el('g', { 'pointer-events': 'none' }, svg);
+        let dangerStreets = 0;
+        scheme.features
+            .map((f, i) => ({ f, i }))
+            .sort((a, b) => order.indexOf(a.f.kind) - order.indexOf(b.f.kind))
+            .forEach(({ f, i }) => {
+                const id = `dz-f-${i}`;
+                (styles[f.kind] || styles.street).forEach((s, k) => {
+                    const p = el('path', { d: k === 0 ? leftToRight(f.d) : f.d, stroke: s.stroke, 'stroke-width': s.w, 'stroke-opacity': s.o ?? 1 }, lines);
+                    if (k === 0) p.id = id;
+                    if (s.dash) p.setAttribute('stroke-dasharray', s.dash);
+                    if (s.glow) p.setAttribute('filter', 'url(#dz-glow)');
+                });
+                const named = f.nameRu && f.kind !== 'lane';
+                if (th && named && ['highway', 'avenue', 'street'].includes(f.kind) && kmTo(th, f.mx, f.my) <= th.radiusKm) {
+                    dangerStreets++;
+                    el('path', { d: f.d, stroke: th.scen.colorMain, 'stroke-width': 3, class: 'dz-danger-street', filter: 'url(#dz-glow)' }, lines);
+                }
+                if (named) {
+                    const tx = el('text', { 'font-size': f.kind === 'avenue' || f.kind === 'highway' ? 12 : 10.5, 'font-weight': 800,
+                        fill: labelColor[f.kind] || '#cbd5e1', class: 'dz-label', dy: -6 }, labels);
+                    const tp = el('textPath', { href: '#' + id, startOffset: { river: '20%', canal: '20%', highway: '24%', railway: '40%', avenue: '64%' }[f.kind] || '74%', 'text-anchor': 'middle' }, tx);
+                    tp.textContent = nm(f);
+                }
+            });
+
+        // направление на эпицентр, если он за пределами схемы
+        if (th) {
+            const inside = th.ex >= 0 && th.ex <= SW && th.ey >= 0 && th.ey <= SH;
+            if (inside) {
+                const g = el('g', { 'pointer-events': 'none' }, svg);
+                el('circle', { cx: th.ex, cy: th.ey, r: 10, fill: th.scen.colorMain, class: 'dz-pulse' }, g);
+                el('circle', { cx: th.ex, cy: th.ey, r: 6, fill: '#fff', stroke: th.scen.colorMain, 'stroke-width': 3 }, g);
+                const tx = el('text', { x: th.ex + 16, y: th.ey - 12, 'text-anchor': 'start', 'font-size': 12, 'font-weight': 900, fill: '#fde047', class: 'dz-label' }, g);
+                tx.textContent = L.epicenter;
+            } else {
+                const ang = Math.atan2(th.ey - SH / 2, th.ex - SW / 2);
+                const ax = SW / 2 + Math.cos(ang) * 260, ay = SH / 2 + Math.sin(ang) * 210;
+                const g = el('g', { 'pointer-events': 'none' }, svg);
+                el('line', { x1: SW / 2, y1: SH / 2, x2: ax, y2: ay, stroke: '#fde047', 'stroke-width': 2.5, 'stroke-dasharray': '6,5' }, g);
+                const hx = Math.cos(ang), hy = Math.sin(ang);
+                el('polygon', { points: `${ax + hx * 14},${ay + hy * 14} ${ax - hy * 8},${ay + hx * 8} ${ax + hy * 8},${ay - hx * 8}`, fill: '#fde047' }, g);
+                const tx = el('text', { x: ax, y: ay - 14, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 900, fill: '#fde047', class: 'dz-label' }, g);
+                tx.textContent = `${L.epicenter}: ${Math.round(th.distKm)} ${L.km}`;
+            }
+        }
+
+        // точки
+        const pts = el('g', {}, svg);
+        let visible = 0, inZone = 0;
+        scheme.points.forEach((p, i) => {
+            if (staticMapFilter !== 'all' && p.status !== staticMapFilter && !PVR_KINDS.includes(p.kind)) return;
+            visible++;
+            const color = STATUS_COLOR[p.status] || STATUS_COLOR.quiet;
+            const g = el('g', { class: 'dz-point' }, pts);
+            g.onclick = () => { selectedPoint = i; render(); };
+            const hit = th && kmTo(th, p.x, p.y) <= th.radiusKm;
+            if (hit) inZone++;
+            if (p.status === 'high' || (hit && !PVR_KINDS.includes(p.kind))) {
+                el('circle', { cx: p.x, cy: p.y, r: 12, fill: hit ? th.scen.colorMain : color, class: 'dz-pulse' }, g);
+            }
+            if (i === selectedPoint) el('circle', { cx: p.x, cy: p.y, r: 17, fill: 'none', stroke: '#fde047', 'stroke-width': 2, 'stroke-dasharray': '4,3' }, g);
+
+            if (p.kind === 'hospital') {
+                el('rect', { x: p.x - 9, y: p.y - 9, width: 18, height: 18, rx: 4, fill: '#f8fafc', stroke: '#ef4444', 'stroke-width': 2, class: 'dz-dot' }, g);
+                el('path', { d: `M ${p.x - 5},${p.y} H ${p.x + 5} M ${p.x},${p.y - 5} V ${p.y + 5}`, stroke: '#ef4444', 'stroke-width': 3 }, g);
+            } else if (p.kind === 'pvr' || p.kind === 'school') {
+                el('rect', { x: p.x - 9, y: p.y - 9, width: 18, height: 18, rx: 4, fill: p.kind === 'pvr' ? '#059669' : '#065f46', stroke: '#6ee7b7', 'stroke-width': 1.6, class: 'dz-dot' }, g);
+                el('path', { d: `M ${p.x - 6},${p.y + 5} L ${p.x},${p.y - 6} L ${p.x + 6},${p.y + 5} Z`, fill: '#ecfdf5' }, g);
+            } else if (p.kind === 'sensor') {
+                el('rect', { x: p.x - 6, y: p.y - 6, width: 12, height: 12, fill: '#0e7490', stroke: color, 'stroke-width': 2.5,
+                    transform: `rotate(45 ${p.x} ${p.y})`, class: 'dz-dot' }, g);
+            } else if (p.kind === 'bridge') {
+                el('path', { d: `M ${p.x - 10},${p.y - 4} H ${p.x + 10} M ${p.x - 10},${p.y + 4} H ${p.x + 10}`, stroke: '#fcd34d', 'stroke-width': 2.5, class: 'dz-dot' }, g);
+            } else if (p.kind === 'landmark') {
+                el('polygon', { points: `${p.x},${p.y - 9} ${p.x + 9},${p.y} ${p.x},${p.y + 9} ${p.x - 9},${p.y}`, fill: '#1e293b', stroke: color, 'stroke-width': 2.5, class: 'dz-dot' }, g);
+            } else {
+                const r = p.kind === 'center' ? 10 : 7;
+                el('circle', { cx: p.x, cy: p.y, r, fill: color, stroke: p.kind === 'center' ? '#38bdf8' : '#fff', 'stroke-width': p.kind === 'center' ? 3 : 1.6, class: 'dz-dot' }, g);
+                if (p.kind === 'center') el('circle', { cx: p.x, cy: p.y, r: 3.5, fill: '#fff' }, g);
+            }
+            if (p.kind !== 'sensor' || i === selectedPoint) {
+                const tx = el('text', { x: p.x, y: p.y + (p.kind === 'center' ? 25 : 21), 'text-anchor': 'middle',
+                    'font-size': p.kind === 'center' ? 12.5 : 10.5, 'font-weight': p.kind === 'center' ? 900 : 700,
+                    fill: PVR_KINDS.includes(p.kind) ? '#6ee7b7' : '#e2e8f0', class: 'dz-label', 'pointer-events': 'none' }, g);
+                tx.textContent = nm(p).length > 34 ? nm(p).slice(0, 32) + '…' : nm(p);
+            }
+        });
+
+        // масштабная линейка
+        const pxPerKm = SW / scheme.km;
+        const barKm = scheme.km <= 15 ? 1 : scheme.km <= 30 ? 2 : 5;
+        const sb = el('g', { transform: `translate(${SW - 30 - barKm * pxPerKm}, ${SH - 46})`, 'pointer-events': 'none' }, svg);
+        el('path', { d: `M 0,0 V 6 H ${barKm * pxPerKm} V 0`, fill: 'none', stroke: '#94a3b8', 'stroke-width': 2 }, sb);
+        el('text', { x: barKm * pxPerKm / 2, y: -5, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 800, fill: '#94a3b8' }, sb).textContent = `${barKm} ${L.km}`;
+
+        // подписи и панели
+        layer.querySelector('#dz-back').textContent = L.back;
+        layer.querySelector('#dz-title').innerHTML =
+            `${esc(L.scheme)}: <span class="text-amber-400">${esc(nm(d))}</span> <span class="text-slate-500">• ${esc(L.width)} ≈ ${scheme.km} ${esc(L.km)}</span>`;
+        layer.querySelector('#dz-hint').textContent = L.hint;
+        const threatBox = layer.querySelector('#dz-threat');
+        if (th) {
+            const where = th.distKm * th.pxPerKm < SW / 2 ? L.here : `${L.toEpic} ≈ ${Math.round(th.distKm)} ${L.km}`;
+            threatBox.innerHTML = inZone || dangerStreets || th.affected
+                ? `🚨 ${esc(th.scen[currentLang].badge)}<br><span class="text-red-300 font-semibold">${esc(L.inZone)}: ${inZone} ${esc(L.points)}, ${dangerStreets} ${esc(L.streets)} • R = ${th.radiusKm} ${esc(L.km)} • ${esc(where)}</span>`
+                : `<span class="text-emerald-300">✅ ${esc(L.safe)} (${esc(where)})</span>`;
+            threatBox.className = threatBox.className.replace('hidden', '').trim();
+        } else if (!threatBox.classList.contains('hidden')) threatBox.classList.add('hidden');
+
+        const legend = [['#ef4444', 'c'], ['#f59e0b', 'c'], ['#10b981', 'c'], ['#059669', 's'], ['#f8fafc', 'h'], ['#0e7490', 'd']];
+        layer.querySelector('#dz-legend').innerHTML = legend.map(([c, s], i) => `<div class="flex items-center gap-2">
+            <span class="inline-block w-3 h-3 ${s === 'c' ? 'rounded-full border border-white' : s === 'd' ? 'rotate-45 border-2 border-cyan-300' : 'rounded-sm border border-emerald-300'}"
+                  style="background:${c}${s === 'h' ? ';border-color:#ef4444' : ''}"></span>
+            <span class="text-slate-300">${esc(L.legend[i])}</span></div>`).join('');
+
+        renderInfo(scheme, th);
+        const counter = document.getElementById('map-visible-counter');
+        if (counter) counter.innerText = `${visible} / ${scheme.points.length}`;
+        if (!scheme.points.length) {
+            el('text', { x: SW / 2, y: SH / 2, 'text-anchor': 'middle', 'font-size': 14, fill: '#94a3b8' }, svg).textContent = L.noScheme;
+        }
+        renderPointList(scheme);
+    }
+
+    function renderInfo(scheme, th) {
+        const box = layer.querySelector('#dz-info');
+        const p = scheme.points[selectedPoint];
+        if (!p) { box.classList.add('hidden'); return; }
+        const L = t();
+        const note = currentLang === 'TJ' ? (p.noteTj || p.noteRu) : p.noteRu;
+        const dist = th ? `<div class="mt-1 text-red-300 font-semibold">${esc(L.toEpic)}: ${kmTo(th, p.x, p.y).toFixed(1)} ${esc(L.km)}</div>` : '';
+        box.innerHTML = `
+            <div class="flex justify-between gap-2"><b class="text-white text-xs">${esc(nm(p))}</b>
+                <button class="text-slate-500 hover:text-white" id="dz-info-close">✕</button></div>
+            <div class="mt-1 text-slate-400">${esc(L.kind[p.kind] || p.kind)}</div>
+            <div class="mt-1 font-bold" style="color:${STATUS_COLOR[p.status]}">● ${esc(L.st[p.status])}</div>
+            ${note ? `<div class="mt-1 text-emerald-300">${esc(note)}</div>` : ''}${dist}`;
+        box.classList.remove('hidden');
+        box.querySelector('#dz-info-close').onclick = () => { selectedPoint = null; render(); };
+    }
+
+    // список точек района под картой (в карточке района)
+    function renderPointList(scheme) {
+        const panel = document.getElementById('district-detail-panel');
+        if (!panel) return;
+        let box = document.getElementById('dz-point-list');
+        if (!box) { box = document.createElement('div'); box.id = 'dz-point-list'; panel.appendChild(box); }
+        const L = t();
+        const group = (title, kinds) => {
+            const items = scheme.points.map((p, i) => ({ p, i })).filter(({ p }) => kinds.includes(p.kind));
+            if (!items.length) return '';
+            return `<div><p class="text-[10px] uppercase font-bold text-slate-500 mb-1">${esc(title)} (${items.length})</p>
+                <div class="flex flex-wrap gap-1">${items.map(({ p, i }) => `
+                    <button data-dz-point="${i}" class="px-2 py-0.5 rounded-md border text-[11px] transition ${i === selectedPoint ? 'border-yellow-400 bg-slate-800 text-white' : 'border-slate-700 bg-slate-950 text-slate-300 hover:text-white'}">
+                        <span style="color:${STATUS_COLOR[p.status]}">●</span> ${esc(nm(p))}</button>`).join('')}</div></div>`;
+        };
+        box.className = 'mt-3 pt-3 border-t border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3';
+        box.innerHTML = group(L.places, PLACE_KINDS) + group(L.pvr, PVR_KINDS) + group(L.sensors, ['sensor']);
+        box.querySelectorAll('[data-dz-point]').forEach(b => b.onclick = () => { selectedPoint = Number(b.dataset.dzPoint); render(); });
+    }
+
+    // ---------- открыть / закрыть ----------
+    function openDistrictZoom(regKey, id) {
+        zoom = { regKey, id };
+        selectedPoint = null;
+        layer.classList.remove('open'); void layer.offsetWidth; layer.classList.add('open');
+        if (legendBox) legendBox.style.display = 'none';
+        if (selectedDistrictId !== id) selectDistrictDetail(regKey, id); else render();
+        addZoomButton();
+    }
+    function closeDistrictZoom() {
+        zoom = null;
+        selectedPoint = null;
+        layer.classList.remove('open');
+        if (legendBox) legendBox.style.display = '';
+        const list = document.getElementById('dz-point-list');
+        if (list) list.remove();
+        origRender();
+        addZoomButton();
+    }
+    window.openDistrictZoom = openDistrictZoom;
+    window.closeDistrictZoom = closeDistrictZoom;
+
+    function addZoomButton() {
+        const panel = document.getElementById('district-detail-panel');
+        const row = panel && panel.querySelector('.flex.flex-wrap.items-center.justify-between');
+        if (!row) return;
+        const old = document.getElementById('dz-zoom-btn');
+        if (old) old.remove();
+        const btn = document.createElement('button');
+        btn.id = 'dz-zoom-btn';
+        btn.className = zoom
+            ? 'px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition shrink-0 bg-slate-800 hover:bg-slate-700 text-white border border-slate-600'
+            : 'px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition shrink-0 bg-cyan-600 hover:bg-cyan-500 text-white shadow-md';
+        btn.innerHTML = zoom
+            ? `<i class="fa-solid fa-arrow-left"></i><span>${esc(t().back.replace('← ', ''))}</span>`
+            : `<i class="fa-solid fa-magnifying-glass-plus"></i><span>${esc(t().zoomBtn)}</span>`;
+        btn.onclick = () => zoom ? closeDistrictZoom() : window.openDistrictZoom(selectedRegionKey, selectedDistrictId);
+        const wrap = row.lastElementChild;
+        row.insertBefore(btn, wrap);
+    }
+
+    // ---------- встраиваемся в функции страницы ----------
+    const origSelect = selectDistrictDetail;
+    const origRender = renderStaticMapDots;
+    const origRegion = filterMapRegion;
+
+    selectDistrictDetail = function (regKey, distId) {
+        const now = Date.now();
+        const fromClick = now - lastDotClick < 80;
+        const dbl = fromClick && lastSelect.id === distId && now - lastSelect.t < 450;
+        if (fromClick) lastSelect = { id: distId, t: now };
+        origSelect(regKey, distId);
+        if (zoom && zoom.id !== distId) { zoom = { regKey, id: distId }; selectedPoint = null; }
+        if (dbl && !zoom) return window.openDistrictZoom(regKey, distId);
+        if (zoom) render();
+        addZoomButton();
+    };
+    renderStaticMapDots = function () {
+        origRender();
+        if (zoom) render();
+    };
+    filterMapRegion = function (regKey) {
+        if (zoom) closeDistrictZoom();
+        origRegion(regKey);
+    };
+})();
+</script>
